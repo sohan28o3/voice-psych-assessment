@@ -1,0 +1,14 @@
+:root {
+  font-family: Arial, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: #ffffff;
+  color: #111111;
+}
+
+button, select {
+  padding: 8px 10px;
+  font-size: 14px;
+}

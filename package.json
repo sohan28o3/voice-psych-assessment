@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "axios": "^1.13.6",
+    "dotenv": "^17.3.1",
+    "form-data": "^4.0.5",
+    "multer": "^2.1.0"
+  }
+}

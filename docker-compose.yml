@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:16
+    container_name: voice_psy_db
+    environment:
+      POSTGRES_USER: psyuser
+      POSTGRES_PASSWORD: psypass
+      POSTGRES_DB: psydb
+    ports:
+      - "5432:5432"
+    volumes:
+      - psydb_data:/var/lib/postgresql/data
+
+volumes:
+  psydb_data:

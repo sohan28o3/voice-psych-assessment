@@ -1,56 +1,47 @@
-import React, { useMemo, useRef, useState } from "react";
-import { fetchQuestions, saveResponse, startSession, sarvamSTT, sarvamTTS } from "./api";
-import { fetchScore } from "./api"; // add at top
+import React, { useMemo, useRef, useState, useEffect } from "react";
+import { fetchQuestions, saveResponse, startSession, sarvamSTT, sarvamTTS, fetchScore } from "./api";
 
 function parseAnswerToInt(spoken, lang) {
   if (!spoken) return null;
-  const s = spoken.toLowerCase().trim();
+  
+  // 1. Normalize: lowercase and strip punctuation (helps with "4." or "Two?")
+  const s = spoken.toLowerCase().replace(/[?.!,]/g, '').trim();
+  
+  // 2. Direct Digit Check (0-4)
+  const digitMatch = s.match(/\b([0-4])\b/);
+  if (digitMatch) return Number(digitMatch[1]);
 
-  // 1) Digit 0-4 anywhere (highest priority)
-  const m = s.match(/\b([0-4])\b/);
-  if (m) return Number(m[1]);
+  // 3. Phonetic/Homophone Mapping (Catching common STT misinterpretations)
+  const phoneticMap = {
+    0: ["zero", "none", "no", "oh", "null", "शून्य"],
+    1: ["one", "won", "on", "when", "एक"],
+    2: ["two", "to", "too", "do", "true", "दो"],
+    3: ["three", "tree", "free", "तीन"],
+    4: ["four", "for", "fore", "full", "floor", "char", "चार"]
+  };
 
-  // 2) English number words
-  const enNums = [
-    ["zero", 0],
-    ["one", 1],
-    ["two", 2],
-    ["three", 3],
-    ["four", 4],
-  ];
-  for (const [w, v] of enNums) if (s.includes(w)) return v;
+  for (const [val, keywords] of Object.entries(phoneticMap)) {
+    if (keywords.some(word => new RegExp(`\\b${word}\\b`).test(s))) {
+      return Number(val);
+    }
+  }
 
-  // Common mis-hear: "for" -> 4
-  if (s === "for") return 4;
-
-  // 3) Hindi number words
-  const hiNums = [
-    ["शून्य", 0],
-    ["एक", 1],
-    ["दो", 2],
-    ["तीन", 3],
-    ["चार", 4],
-  ];
-  for (const [w, v] of hiNums) if (s.includes(w)) return v;
-
-  // 4) Frequency keywords (English)
+  // 4. Descriptive Word Mapping (Existing Logic)
   if (lang === "en") {
     if (s.includes("never")) return 0;
-    if (s.includes("almost never") || s.includes("rarely")) return 1;
-    if (s.includes("sometimes") || s.includes("occasionally")) return 2;
-    if (s.includes("often") || s.includes("fairly often")) return 3;
-    if (s.includes("very often") || s.includes("always")) return 4;
+    if (s.includes("rarely") || s.includes("almost never")) return 1;
+    if (s.includes("sometimes")) return 2;
+    if (s.includes("often")) return 3;
+    if (s.includes("always") || s.includes("very often")) return 4;
   }
-
-  // 5) Frequency keywords (Hindi)
   if (lang === "hi") {
     if (s.includes("कभी नहीं")) return 0;
-    if (s.includes("बहुत कम") || s.includes("कम")) return 1;
-    if (s.includes("कभी-कभी") || s.includes("कभी कभी")) return 2;
-    if (s.includes("अक्सर") || s.includes("काफी बार")) return 3;
-    if (s.includes("हमेशा") || s.includes("बहुत बार")) return 4;
+    if (s.includes("बहुत कम")) return 1;
+    if (s.includes("कभी-कभी")) return 2;
+    if (s.includes("अक्सर")) return 3;
+    if (s.includes("हमेशा")) return 4;
   }
-
+  
   return null;
 }
 
@@ -59,216 +50,256 @@ export default function App() {
   const [userId, setUserId] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [idx, setIdx] = useState(0);
-
   const [spokenText, setSpokenText] = useState("");
   const [answerInt, setAnswerInt] = useState(null);
   const [status, setStatus] = useState("");
-
   const [isRecording, setIsRecording] = useState(false);
+  const [score, setScore] = useState(null);
+
   const mediaRecorderRef = useRef(null);
   const chunksRef = useRef([]);
+  const silenceTimerRef = useRef(null); // Hands-free silence detection
 
   const current = questions[idx];
 
-  const labels = useMemo(() => {
-    return lang === "hi"
-      ? {
-          title: "Voice Psychometric Assessment (PSS-10) — Sarvam AI",
-          chooseLang: "Language चुनें",
-          start: "Start",
-          speakQ: "Play Question (Sarvam)",
-          recA: "Record Answer (Sarvam)",
-          stop: "Stop Recording",
-          saveNext: "Save & Next",
-          done: "Complete",
-          hint: "0-4 बोलें (zero/one/two/three/four) या सीधे 0,1,2,3,4"
-        }
-      : {
-          title: "Voice Psychometric Assessment (PSS-10) — Sarvam AI",
-          chooseLang: "Choose Language",
-          start: "Start",
-          speakQ: "Play Question (Sarvam)",
-          recA: "Record Answer (Sarvam)",
-          stop: "Stop Recording",
-          saveNext: "Save & Next",
-          done: "Complete",
-          hint: "Say 0-4 clearly (zero/one/two/three/four) or just 0,1,2,3,4"
-        };
-  }, [lang]);
+  const labels = useMemo(() => ({
+    hi: {
+      title: "Voice Psychometric Assessment (PSS-10)",
+      start: "प्रारंभ करें (Start)",
+      retry: "फिर से बोलें...",
+      confirm: (val, isLast) => isLast ? `आपने कहा ${val}।` : `आपने कहा ${val}. अगला सवाल।`,
+      error: "समझ नहीं आया। कृपया 0 से 4 के बीच बोलें।",
+      complete: "आकलन पूरा हुआ। आपका स्कोर है: "
+    },
+    en: {
+      title: "Voice Psychometric Assessment (PSS-10)",
+      start: "Start Assessment",
+      retry: "Please repeat...",
+      confirm: (val, isLast) => isLast ? `Captured ${val}.` : `Captured ${val}. Next question.`,
+      error: "I didn't catch that. Please say a number from 0 to 4.",
+      complete: "Assessment complete. Your score is: "
+    }
+  }[lang]), [lang]);
 
-  async function handleStart() {
+  // Logic: Auto-play whenever the question index changes OR questions are first loaded
+  useEffect(() => {
+    if (userId && current && !score) {
+      handleSpeakQuestion();
+    }
+  }, [idx, userId, questions]);
+
+async function handleStart() {
     try {
-      setStatus("Loading questions...");
+      setStatus("Step 1: Starting Session...");
       const session = await startSession(lang);
       setUserId(session.userId);
 
+      setStatus("Step 2: Fetching Questions...");
       const q = await fetchQuestions(lang);
+      
+      if (!q.questions || q.questions.length === 0) {
+        throw new Error("No questions found in database. Did you run seed.sql?");
+      }
+
       setQuestions(q.questions);
       setIdx(0);
-
-      setSpokenText("");
-      setAnswerInt(null);
-      setStatus("Ready ✅");
+      setScore(null);
+      setStatus("Ready!");
     } catch (e) {
-      setStatus("Start failed. Check backend.");
-      console.error(e);
+      console.error("Initialization Failed:", e);
+      setStatus("Error: " + e.message);
     }
+}
+
+  async function speakFeedback(text) {
+    const r = await sarvamTTS(text, lang);
+    const audio = new Audio(`data:${r.mime};base64,${r.audioBase64}`);
+    return new Promise((resolve) => {
+      audio.onended = resolve;
+      audio.play();
+    });
   }
 
   async function handleSpeakQuestion() {
-    console.log("Sending TTS:", { text: current?.text, lang });
     if (!current) return;
     try {
-      setStatus("Generating voice (Sarvam)...");
+      setStatus("Playing Question...");
       const r = await sarvamTTS(current.text, lang);
-
-      if (r.error) {
-        setStatus("TTS failed");
-        console.error(r);
-        return;
-      }
-
       const audio = new Audio(`data:${r.mime};base64,${r.audioBase64}`);
-      setStatus("Playing...");
-      audio.onended = () => setStatus("Ready ✅");
+      
+      // AUTO-TRIGGER: Start listening once the question ends
+      audio.onended = () => startRecording();
       audio.play();
     } catch (e) {
-      setStatus("TTS failed. Check backend / Sarvam key.");
-      console.error(e);
+      setStatus("TTS Error.");
     }
   }
 
   async function startRecording() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      
+      // Setup Web Audio API for volume detection
+      const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioContext.state === 'suspended') await audioContext.resume();
 
+      const source = audioContext.createMediaStreamSource(stream);
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+
+      const mr = new MediaRecorder(stream, { mimeType: "audio/webm" });
       chunksRef.current = [];
 
       mr.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
-      };
-
-      mr.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
-        setStatus("Transcribing (Sarvam)...");
-        try {
-          const stt = await sarvamSTT(blob);
-
-          if (stt.error) {
-            setStatus("STT failed");
-            console.error(stt);
-            return;
-          }
-
-          const transcript = stt.transcript || "";
-          setSpokenText(transcript);
-
-          const parsed = parseAnswerToInt(transcript, lang);
-          setAnswerInt(parsed);
-          setStatus(parsed === null ? "Could not parse. Say 0-4 only." : "Captured ✅");
-        } catch (e) {
-          setStatus("STT failed. Check backend.");
-          console.error(e);
+        if (e.data.size > 0) {
+          chunksRef.current.push(e.data);
         }
       };
 
+      mr.onstop = () => {
+        // Clean up audio context and stream
+        audioContext.close();
+        stream.getTracks().forEach(track => track.stop());
+        processRecording();
+      };
+
       mediaRecorderRef.current = mr;
-      mr.start();
+      mr.start(); // Remove 500ms interval to handle chunks manually if needed, or just let it run
       setIsRecording(true);
-      setStatus("Recording... speak now");
+      setStatus("Listening...");
+
+      // Simple Volume Check Loop
+      let lastSoundTime = Date.now();
+      const startTime = Date.now();
+      const MAX_DURATION = 4000; // 4 seconds safety limit
+
+      const checkVolume = () => {
+        if (mr.state === "inactive") return;
+
+        analyser.getByteFrequencyData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < bufferLength; i++) sum += dataArray[i];
+        const average = sum / bufferLength;
+
+        // Threshold of 15 is usually enough to distinguish noise from speech
+        if (average > 15) {
+          lastSoundTime = Date.now();
+        }
+
+        const elapsed = Date.now() - startTime;
+        const silenceDuration = Date.now() - lastSoundTime;
+
+        // Stop if 2.5s silence OR 4s max duration reached
+        if (silenceDuration > 2500 || elapsed > MAX_DURATION) {
+          mr.stop();
+        } else {
+          requestAnimationFrame(checkVolume);
+        }
+      };
+
+      requestAnimationFrame(checkVolume);
     } catch (e) {
-      setStatus("Mic permission denied / not available.");
       console.error(e);
+      setStatus("Mic error.");
     }
   }
 
-  function stopRecording() {
-    const mr = mediaRecorderRef.current;
-    if (mr && mr.state !== "inactive") {
-      mr.stop();
+  function handleManualStop() {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
+      mediaRecorderRef.current.stop();
     }
+  }
+
+  function resetSilenceTimer(mr) {
+    // This function is now deprecated in favor of the Volume Check Loop
+  }
+
+  async function processRecording() {
     setIsRecording(false);
-  }
+    setStatus("Processing...");
+    const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+    
+    try {
+      const stt = await sarvamSTT(blob);
+      const transcript = stt.transcript || "";
+      setSpokenText(transcript);
+      
+      const parsed = parseAnswerToInt(transcript, lang);
+      
+      if (parsed !== null) {
+        setAnswerInt(parsed);
+        setStatus(`Captured: ${parsed}`);
+        
+        const isLast = idx === questions.length - 1;
+        // Verbal Confirmation
+        await speakFeedback(labels.confirm(parsed, isLast));
+        
+        // Auto-Save
+        await saveResponse({
+          userId,
+          questionId: current.question_id,
+          answerInt: parsed,
+          answerRaw: transcript
+        });
 
-  async function handleSaveNext() {
-    if (!userId || !current) return;
-
-    if (answerInt === null) {
-      setStatus("Please record a valid answer (0..4).");
-      return;
+        if (idx === questions.length - 1) {
+          const res = await fetchScore(userId);
+          setScore(res.total);
+          setStatus("Complete!");
+          await speakFeedback(`${labels.complete} ${res.total}`);
+        } else {
+          setIdx(prev => prev + 1);
+        }
+      } else {
+        // Error handling: Prompt user to repeat
+        setStatus(labels.error);
+        await speakFeedback(labels.error);
+        startRecording(); // Re-open mic
+      }
+    } catch (e) {
+      setStatus("STT Failed.");
     }
-
-    setStatus("Saving...");
-    await saveResponse({
-      userId,
-      questionId: current.question_id,
-      answerInt,
-      answerRaw: spokenText
-    });
-
-    if (idx === questions.length - 1) {
-      setStatus("Calculating score...");
-      const score = await fetchScore(userId);
-      console.log("PSS Score:", score);
-      setStatus(`Completed ✅  PSS-10 Score: ${score.total} / 40`);
-      return;
-    }
-
-    setIdx((p) => p + 1);
-    setSpokenText("");
-    setAnswerInt(null);
-    setStatus("Next question ready ✅");
   }
 
   return (
-    <div style={{ maxWidth: 820, margin: "40px auto", fontFamily: "Arial" }}>
-      <h2>{labels.title}</h2>
-
-      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <span>{labels.chooseLang}:</span>
-        <select value={lang} onChange={(e) => setLang(e.target.value)}>
-          <option value="en">English</option>
-          <option value="hi">Hindi</option>
-        </select>
-        <button onClick={handleStart}>{labels.start}</button>
-      </div>
-
-      <hr />
-
+    <div style={{ maxWidth: 600, margin: "50px auto", textAlign: "center", fontFamily: 'system-ui' }}>
+      <h1>{labels.title}</h1>
+      
       {!userId ? (
-        <p>Click Start to begin.</p>
+        <div>
+          <select value={lang} onChange={(e) => setLang(e.target.value)} style={{ padding: '10px', marginRight: '10px' }}>
+            <option value="en">English</option>
+            <option value="hi">Hindi</option>
+          </select>
+          <button onClick={handleStart} style={{ padding: '10px 20px' }}>{labels.start}</button>
+        </div>
+      ) : score !== null ? (
+        <div style={{ padding: '40px', border: '2px solid #4CAF50', borderRadius: '15px', backgroundColor: '#f9fff9' }}>
+          <h2>{labels.complete}</h2>
+          <div style={{ fontSize: '4rem', fontWeight: 'bold', color: '#4CAF50' }}>{score} / 40</div>
+          <button onClick={() => setUserId(null)} style={{ marginTop: '20px', padding: '10px 20px' }}>Take Again</button>
+        </div>
       ) : (
-        <>
-          <p><b>User Session:</b> {userId}</p>
-          <p><b>Question {idx + 1} / {questions.length}:</b></p>
-
-          <div style={{ padding: 12, border: "1px solid #ddd", borderRadius: 8 }}>
-            {current?.text || "Loading..."}
+        <div style={{ padding: '20px', border: '2px solid #eee', borderRadius: '15px' }}>
+          <h3>Question {idx + 1} / {questions.length}</h3>
+          <p style={{ fontSize: '1.2rem' }}>{current?.text}</p>
+          <div style={{ margin: '20px 0', color: isRecording ? 'red' : 'black', fontWeight: 'bold' }}>
+            {status}
           </div>
-
-          <div style={{ marginTop: 16, display: "flex", gap: 12, flexWrap: "wrap" }}>
-            <button onClick={handleSpeakQuestion}>{labels.speakQ}</button>
-
-            <button onClick={isRecording ? stopRecording : startRecording}>
-              {isRecording ? labels.stop : labels.recA}
+          {isRecording && (
+            <button 
+              onClick={handleManualStop} 
+              style={{ marginBottom: '10px', padding: '8px 16px', background: '#ff4444', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}
+            >
+              Stop & Process
             </button>
-
-            <button onClick={handleSaveNext}>
-              {idx === questions.length - 1 ? labels.done : labels.saveNext}
-            </button>
-          </div>
-
-          <p style={{ marginTop: 12 }}>{labels.hint}</p>
-
-          <div style={{ marginTop: 12 }}>
-            <p><b>Heard:</b> {spokenText || "-"}</p>
-            <p><b>Parsed Answer (0-4):</b> {answerInt ?? "-"}</p>
-            <p><b>Status:</b> {status}</p>
-          </div>
-        </>
+          )}
+          <p>Heard: <i>{spokenText || "..."}</i></p>
+        </div>
       )}
     </div>
   );

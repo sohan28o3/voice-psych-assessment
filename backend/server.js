@@ -17,7 +17,6 @@ app.get("/health", (req, res) => res.json({ ok: true }));
 
 app.use("/questions", questionsRoute);
 app.use("/responses", responsesRoute);
-app.use(express.json());
 app.use("/voice", voiceRoute); // ✅ moved here
 
 const PORT = 4000;

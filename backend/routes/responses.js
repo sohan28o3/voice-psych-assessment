@@ -96,11 +96,11 @@ router.get("/score", async (req, res) => {
 
     const r = await pool.query(
       `
-      SELECT q.q_order, r.answer_int
+      SELECT DISTINCT ON (q.q_order) q.q_order, r.answer_int
       FROM responses r
       JOIN questions q ON q.question_id = r.question_id
       WHERE r.user_id = $1 AND q.instrument = 'PSS-10'
-      ORDER BY q.q_order ASC
+      ORDER BY q.q_order ASC, r.created_at DESC
       `,
       [userId]
     );

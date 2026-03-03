@@ -45,6 +45,6 @@ export async function sarvamSTT(audioBlob) {
 }
 
 export async function fetchScore(userId) {
-  const res = await fetch(`http://localhost:4000/responses/score?userId=${encodeURIComponent(userId)}`);
+  const res = await fetch(`${API_BASE}/responses/score?userId=${encodeURIComponent(userId)}`);
   return res.json();
 }

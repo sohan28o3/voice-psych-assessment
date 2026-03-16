@@ -9,6 +9,21 @@ export async function startSession(language) {
   return res.json();
 }
 
+export async function processConversation(audioBlob, sessionId, userId) {
+  const fd = new FormData();
+  if (audioBlob) {
+    fd.append("file", audioBlob, "audio.webm");
+  }
+  fd.append("sessionId", sessionId);
+  fd.append("userId", userId);
+
+  const res = await fetch(`${API_BASE}/conversation/process`, {
+    method: "POST",
+    body: fd
+  });
+  return res.json();
+}
+
 export async function fetchQuestions(lang) {
   const res = await fetch(`${API_BASE}/questions?lang=${lang}`);
   return res.json();

@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS questions (
   instrument VARCHAR(50) NOT NULL DEFAULT 'PSS-10',
   q_order INT NOT NULL,
   english_text TEXT NOT NULL,
-  hindi_text TEXT NOT NULL
+  hindi_text TEXT NOT NULL,
+  tamil_text TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS responses (

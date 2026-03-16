@@ -5,9 +5,10 @@ const cors = require("cors");
 
 const questionsRoute = require("./routes/questions");
 const responsesRoute = require("./routes/responses");
-const voiceRoute = require("./routes/voice"); // ✅ Sarvam routes
+const voiceRoute = require("./routes/voice");
+const conversationRoute = require("./routes/conversation");
 
-const app = express(); // ✅ app must be created BEFORE app.use()
+const app = express();
 
 app.use(cors());
 app.use(express.json());
@@ -17,7 +18,8 @@ app.get("/health", (req, res) => res.json({ ok: true }));
 
 app.use("/questions", questionsRoute);
 app.use("/responses", responsesRoute);
-app.use("/voice", voiceRoute); // ✅ moved here
+app.use("/voice", voiceRoute);
+app.use("/conversation", conversationRoute);
 
 const PORT = 4000;
 app.listen(PORT, "0.0.0.0", () => {

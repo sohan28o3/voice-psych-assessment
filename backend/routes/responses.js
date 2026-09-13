@@ -15,19 +15,25 @@ function isLikert04(n) {
 
 /**
  * POST /responses/start
- * body: { language: "en" | "hi" }
+ * body: { language: "en" | "hi" | "te" }
  * returns: { userId }
  */
 router.post("/start", async (req, res) => {
   try {
-    const language = (req.body?.language || "en").toLowerCase();
+    const requestedLanguage = String(req.body?.language || "en")
+      .toLowerCase()
+      .trim();
+
+    let language = "en";
+    if (requestedLanguage.startsWith("hi")) language = "hi";
+    else if (requestedLanguage.startsWith("te")) language = "te";
 
     const result = await pool.query(
       "INSERT INTO users(language) VALUES($1) RETURNING user_id",
       [language]
     );
 
-    res.json({ userId: result.rows[0].user_id });
+    res.json({ userId: result.rows[0].user_id, language });
   } catch (e) {
     console.error("Start session failed:", e);
     res.status(500).json({ error: "Failed to start session" });

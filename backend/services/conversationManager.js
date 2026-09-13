@@ -1,208 +1,470 @@
 const pool = require("../db");
 
-/**
- * States:
- * START
- * LANGUAGE_SELECTION
- * ASK_QUESTION
- * WAITING_FOR_ANSWER
- * CONFIRM_ANSWER
- * COMPLETE
- */
+const SESSIONS = new Map();
+const SUPPORTED_LANGUAGES = new Set(["en", "hi", "te"]);
 
-const SESSIONS = {}; // In-memory session storage (SessionID -> State)
-
-const SCALE_EXPLANATION = {
-    en: "In this assessment you will answer using numbers from zero to four. Zero means never. One means almost never. Two means sometimes. Three means fairly often. Four means very often.",
-    hi: "इस मूल्यांकन में आप शून्य से चार तक के अंकों का उपयोग करके उत्तर देंगे। शून्य का अर्थ है कभी नहीं। एक का अर्थ है लगभग कभी नहीं। दो का अर्थ है कभी-कभी। तीन का अर्थ है काफी बार। चार का अर्थ है बहुत बार।",
-    ta: "இந்த மதிப்பீட்டில் நீங்கள் பூஜ்ஜியம் முதல் நான்கு வரையிலான எண்களைப் பயன்படுத்தி பதிலளிப்பீர்கள். பூஜ்ஜியம் என்றால் ஒருபோதும் இல்லை. ஒன்று என்றால் அரிதாக. இரண்டு என்றால் சில நேரங்களில். மூன்று என்றால் அடிக்கடி. நான்கு என்றால் மிக அடிக்கடி."
+const STRINGS = {
+  en: {
+    confirmPrompt: (number) => `We heard answer ${number}. Please confirm it.`,
+    errorUnrecognized:
+      "We could not understand the answer. Please answer using a number from zero to four, or say the matching frequency.",
+    errorSilence:
+      "We did not hear an answer. Please answer using a number from zero to four.",
+    complete: "The assessment is complete. Thank you.",
+    systemError: "A system error occurred."
+  },
+  hi: {
+    confirmPrompt: (number) =>
+      `आपका उत्तर ${number} दर्ज हुआ है। कृपया इसकी पुष्टि करें।`,
+    errorUnrecognized:
+      "हम आपका उत्तर समझ नहीं पाए। कृपया शून्य से चार तक कोई संख्या या संबंधित विकल्प बोलें।",
+    errorSilence:
+      "हमें आपका उत्तर सुनाई नहीं दिया। कृपया शून्य से चार तक कोई संख्या बोलें।",
+    complete: "मूल्यांकन पूरा हो गया है। धन्यवाद।",
+    systemError: "सिस्टम में समस्या आई।"
+  },
+  te: {
+    confirmPrompt: (number) =>
+      `మీ సమాధానం ${number}గా నమోదైంది. దయచేసి నిర్ధారించండి.`,
+    errorUnrecognized:
+      "మీ సమాధానం అర్థం కాలేదు. దయచేసి సున్నా నుంచి నాలుగు వరకు ఒక సంఖ్య లేదా సరైన ఎంపిక చెప్పండి.",
+    errorSilence:
+      "మీ సమాధానం వినిపించలేదు. దయచేసి సున్నా నుంచి నాలుగు వరకు ఒక సంఖ్య చెప్పండి.",
+    complete: "మూల్యాంకనం పూర్తైంది. ధన్యవాదాలు.",
+    systemError: "సిస్టమ్‌లో సమస్య వచ్చింది."
+  }
 };
 
-const CONFIRM_PROMPT = {
-    en: (num) => `You said ${num}. Is that correct?`,
-    hi: (num) => `आपने ${num} कहा। क्या यह सही है?`,
-    ta: (num) => `நீங்கள் ${num} என்று சொன்னீர்கள். அது சரியா?`
-};
+function normalizeLanguage(value) {
+  const language = String(value || "").toLowerCase().trim();
 
-const NEXT_PROMPT = {
-    en: "Recorded. Next question.",
-    hi: "रिकॉर्ड किया गया। अगला प्रश्न।",
-    ta: "பதிவு செய்யப்பட்டது. அடுத்த கேள்வி."
-};
+  if (language.startsWith("hi")) return "hi";
+  if (language.startsWith("te")) return "te";
+  if (language.startsWith("en")) return "en";
 
-const ERROR_UNRECOGNIZED = {
-    en: "I didn't understand. Please answer using a number from zero to four.",
-    hi: "मुझे समझ नहीं आया। कृपया शून्य से चार तक के किसी अंक का उपयोग करके उत्तर दें।",
-    ta: "எனக்கு புரியவில்லை. பூஜ்ஜியம் முதல் நான்கு வரையிலான எண்ணைப் பயன்படுத்தி பதிலளிக்கவும்."
-};
+  return "en";
+}
 
-const ERROR_SILENCE = {
-    en: "I didn't hear a response.",
-    hi: "मुझे कोई प्रतिक्रिया नहीं सुनाई दी।",
-    ta: "பதில் எதுவும் வரவில்லை."
-};
+function getStrings(language) {
+  return STRINGS[normalizeLanguage(language)] || STRINGS.en;
+}
 
-const TRANSLATIONS = {
-    welcome: "Welcome to the stress assessment. Please choose your language: English, Hindi, or Tamil.",
-    selected: {
-        en: "You selected English.",
-        hi: "आपने हिंदी चुना है।",
-        ta: "நீங்கள் தமிழைத் தேர்ந்தெடுத்துள்ளீர்கள்."
+function normalizeAction(value) {
+  const action = String(value || "answer").toLowerCase().trim();
+  return ["start", "answer", "confirm", "retry"].includes(action)
+    ? action
+    : "answer";
+}
+
+function getTextColumn(language) {
+  const safeLanguage = normalizeLanguage(language);
+  if (safeLanguage === "hi") return "hindi_text";
+  if (safeLanguage === "te") return "telugu_text";
+  return "english_text";
+}
+
+async function getQuestion(index, language) {
+  const textColumn = getTextColumn(language);
+
+  const result = await pool.query(
+    `SELECT question_id, q_order, ${textColumn} AS text
+     FROM questions
+     WHERE instrument = 'PSS-10'
+     ORDER BY q_order ASC
+     LIMIT 1 OFFSET $1`,
+    [index]
+  );
+
+  if (result.rows.length === 0) return null;
+
+  return {
+    id: result.rows[0].question_id,
+    order: Number(result.rows[0].q_order),
+    text: result.rows[0].text
+  };
+}
+
+function normalizeTranscript(transcript = "") {
+  const indicDigitMap = {
+    "०": "0",
+    "१": "1",
+    "२": "2",
+    "३": "3",
+    "४": "4",
+    "౦": "0",
+    "౧": "1",
+    "౨": "2",
+    "౩": "3",
+    "౪": "4"
+  };
+
+  return String(transcript)
+    .toLowerCase()
+    .replace(/[०१२३४౦౧౨౩౪]/g, (char) => indicDigitMap[char] || char)
+    .replace(/[.,!?;:।]/g, " ")
+    .replace(/[-–—]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseNumber(transcript = "") {
+  const normalized = normalizeTranscript(transcript);
+
+  if (!normalized) return null;
+
+  const digitMatch = normalized.match(/(?:^|\s)([0-4])(?:\s|$)/);
+  if (digitMatch) return Number(digitMatch[1]);
+
+  // Longer phrases come before shorter phrases to avoid substring conflicts.
+  const phraseAnswers = [
+    {
+      value: 4,
+      terms: [
+        "very often",
+        "बहुत बार",
+        "बहुत अक्सर",
+        "bahut baar",
+        "bahut bar",
+        "bahut aksar",
+        "చాలా తరచుగా",
+        "chaala tarachuga",
+        "chala tarachuga"
+      ]
     },
-    complete: {
-        en: "The assessment is now complete. Thank you for your time.",
-        hi: "मूल्यांकन अब पूरा हो गया है। आपके समय के लिए धन्यवाद।",
-        ta: "மதிப்பீடு இப்போது முடிந்தது. உங்கள் நேரத்திற்கு நன்றி."
+    {
+      value: 1,
+      terms: [
+        "almost never",
+        "लगभग कभी नहीं",
+        "बहुत कम",
+        "lagbhag kabhi nahi",
+        "bahut kam",
+        "దాదాపు ఎప్పుడూ కాదు",
+        "dadapu eppudu kaadu",
+        "dadapu eppudu kadu"
+      ]
+    },
+    {
+      value: 3,
+      terms: [
+        "fairly often",
+        "काफी बार",
+        "अक्सर",
+        "kaafi baar",
+        "kafi baar",
+        "kafi bar",
+        "aksar",
+        "తరచుగా",
+        "tarachuga"
+      ]
+    },
+    {
+      value: 2,
+      terms: [
+        "sometimes",
+        "कभी कभी",
+        "कभी-कभी",
+        "kabhi kabhi",
+        "కొన్నిసార్లు",
+        "konnisarlu"
+      ]
+    },
+    {
+      value: 0,
+      terms: [
+        "never",
+        "कभी नहीं",
+        "कभी भी नहीं",
+        "kabhi nahi",
+        "kabhi bhi nahi",
+        "ఎప్పుడూ కాదు",
+        "eppudu kaadu",
+        "eppudu kadu"
+      ]
     }
-};
+  ];
 
-async function getQuestion(index, lang) {
-    const res = await pool.query("SELECT * FROM questions ORDER BY q_order ASC LIMIT 1 OFFSET $1", [index]);
-    if (res.rows.length === 0) return null;
-    const q = res.rows[0];
-    const text = lang === 'hi' ? q.hindi_text : (lang === 'ta' ? q.tamil_text : q.english_text);
-    return { id: q.question_id, text };
+  for (const entry of phraseAnswers) {
+    if (entry.terms.some((term) => normalized.includes(term))) {
+      return entry.value;
+    }
+  }
+
+  const tokenAnswers = new Map([
+    ["zero", 0],
+    ["शून्य", 0],
+    ["जीरो", 0],
+    ["zero", 0],
+    ["shunya", 0],
+    ["సున్నా", 0],
+    ["sunna", 0],
+    ["sunnā", 0],
+    ["సునా", 0],
+
+    ["one", 1],
+    ["एक", 1],
+    ["ek", 1],
+    ["ఒకటి", 1],
+    ["okati", 1],
+
+    ["two", 2],
+    ["दो", 2],
+    ["do", 2],
+    ["రెండు", 2],
+    ["rendu", 2],
+
+    ["three", 3],
+    ["तीन", 3],
+    ["teen", 3],
+    ["మూడు", 3],
+    ["moodu", 3],
+    ["mudu", 3],
+
+    ["four", 4],
+    ["चार", 4],
+    ["chaar", 4],
+    ["char", 4],
+    ["నాలుగు", 4],
+    ["nalugu", 4],
+    ["naalugu", 4]
+  ]);
+
+  for (const token of normalized.split(" ")) {
+    if (tokenAnswers.has(token)) return tokenAnswers.get(token);
+  }
+
+  return null;
 }
 
-function parseLanguage(transcript) {
-    const t = transcript.toLowerCase();
-    if (t.includes("hindi") || t.includes("हिंदी")) return "hi";
-    if (t.includes("tamil") || t.includes("தமிழ்")) return "ta";
-    if (t.includes("english")) return "en";
-    return null;
+function isRepeatCommand(transcript = "") {
+  const normalized = normalizeTranscript(transcript);
+
+  return [
+    "repeat",
+    "again",
+    "दोबारा",
+    "फिर से",
+    "फिरसे",
+    "पुनः",
+    "dobara",
+    "phir se",
+    "fir se",
+    "మళ్లీ",
+    "మరొకసారి",
+    "malli",
+    "marokasari"
+  ].some((term) => normalized.includes(term));
 }
 
-function parseNumber(transcript, lang) {
-    const t = transcript.toLowerCase();
-    const map = {
-        "zero": 0, "0": 0, "शून्य": 0, "பூஜ்ஜியம்": 0,
-        "one": 1, "1": 1, "एक": 1, "ஒன்று": 1,
-        "two": 2, "2": 2, "दो": 2, "இரண்டு": 2,
-        "three": 3, "3": 3, "तीन": 3, "மூன்று": 3,
-        "four": 4, "4": 4, "चार": 4, "நான்கு": 4
+function createSession({ sessionId, userId, language }) {
+  const session = {
+    sessionId,
+    userId: Number(userId),
+    language: normalizeLanguage(language),
+    state: "WAITING_FOR_ANSWER",
+    currentQuestionIndex: 0,
+    pendingAnswer: null,
+    pendingTranscript: ""
+  };
+
+  SESSIONS.set(sessionId, session);
+  return session;
+}
+
+async function questionResponse(session, textOverride) {
+  const question = await getQuestion(
+    session.currentQuestionIndex,
+    session.language
+  );
+
+  if (!question) {
+    session.state = "COMPLETE";
+    return {
+      text: getStrings(session.language).complete,
+      state: "COMPLETE",
+      language: session.language,
+      questionIndex: 10,
+      answerValue: null,
+      playQuestionAudio: false
     };
-    for (const key in map) {
-        if (t.includes(key)) return map[key];
-    }
-    return null;
+  }
+
+  session.state = "WAITING_FOR_ANSWER";
+
+  return {
+    text: textOverride || question.text,
+    state: session.state,
+    language: session.language,
+    questionIndex: question.order,
+    answerValue: null,
+    playQuestionAudio: true
+  };
 }
 
-function parseConfirmation(transcript, lang) {
-    const t = transcript.toLowerCase();
-    const yes = ["yes", "correct", "right", "हाँ", "सही", "ஆம்", "சரி"];
-    const no = ["no", "wrong", "नहीं", "गलत", "இல்லை", "தவறு"];
-    
-    if (yes.some(word => t.includes(word))) return true;
-    if (no.some(word => t.includes(word))) return false;
-    return null;
+async function confirmPendingAnswer(session) {
+  if (!Number.isInteger(session.pendingAnswer)) {
+    return questionResponse(session);
+  }
+
+  const question = await getQuestion(
+    session.currentQuestionIndex,
+    session.language
+  );
+
+  if (!question) {
+    session.state = "COMPLETE";
+    return {
+      text: getStrings(session.language).complete,
+      state: "COMPLETE",
+      language: session.language,
+      questionIndex: 10,
+      answerValue: null,
+      playQuestionAudio: false
+    };
+  }
+
+  await pool.query(
+    `INSERT INTO responses (user_id, question_id, answer_int, answer_raw)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (user_id, question_id)
+     DO UPDATE SET answer_int = EXCLUDED.answer_int,
+                   answer_raw = EXCLUDED.answer_raw`,
+    [
+      session.userId,
+      question.id,
+      session.pendingAnswer,
+      session.pendingTranscript
+    ]
+  );
+
+  session.currentQuestionIndex += 1;
+  session.pendingAnswer = null;
+  session.pendingTranscript = "";
+
+  const nextQuestion = await getQuestion(
+    session.currentQuestionIndex,
+    session.language
+  );
+
+  if (!nextQuestion) {
+    session.state = "COMPLETE";
+    return {
+      text: getStrings(session.language).complete,
+      state: "COMPLETE",
+      language: session.language,
+      questionIndex: 10,
+      answerValue: null,
+      playQuestionAudio: false
+    };
+  }
+
+  return questionResponse(session);
 }
 
-function isRepeatCommand(transcript) {
-    const t = transcript.toLowerCase();
-    return t.includes("repeat") || t.includes("दोहराएं") || t.includes("மீண்டும்");
-}
+async function handleConversationState({
+  sessionId,
+  transcript = "",
+  userId,
+  clientLanguage,
+  action = "answer"
+}) {
+  const safeAction = normalizeAction(action);
+  let session = SESSIONS.get(sessionId);
 
-async function handleConversationState(sessionId, transcript, userId) {
-    let session = SESSIONS[sessionId];
+  if (!session || safeAction === "start") {
+    session = createSession({
+      sessionId,
+      userId,
+      language: clientLanguage
+    });
 
-    if (!session) {
-        session = {
-            state: 'START',
-            language: 'en',
-            currentQuestionIndex: 0,
-            pendingAnswer: null,
-            userId: userId
-        };
-        SESSIONS[sessionId] = session;
-    }
+    return questionResponse(session);
+  }
 
-    // Handle Global Repeat
-    if (transcript && isRepeatCommand(transcript)) {
-        return await repeatCurrentState(session);
-    }
+  if (!SUPPORTED_LANGUAGES.has(session.language)) {
+    session.language = "en";
+  }
 
-    switch (session.state) {
-        case 'START':
-            session.state = 'LANGUAGE_SELECTION';
-            return { text: TRANSLATIONS.welcome, state: session.state };
+  if (safeAction === "confirm") {
+    return confirmPendingAnswer(session);
+  }
 
-        case 'LANGUAGE_SELECTION':
-            const lang = parseLanguage(transcript);
-            if (lang) {
-                session.language = lang;
-                session.state = 'ASK_QUESTION';
-                const firstQ = await getQuestion(0, lang);
-                const responseText = `${TRANSLATIONS.selected[lang]} ${SCALE_EXPLANATION[lang]} Question 1. ${firstQ.text}`;
-                return { text: responseText, state: session.state };
-            } else {
-                return { text: "Please say English, Hindi, or Tamil.", state: session.state };
-            }
+  if (safeAction === "retry") {
+    session.pendingAnswer = null;
+    session.pendingTranscript = "";
+    return questionResponse(session);
+  }
 
-        case 'ASK_QUESTION':
-            // This state is transitional, we usually land in WAITING_FOR_ANSWER
-            session.state = 'WAITING_FOR_ANSWER';
-            // Fallthrough
+  if (session.state === "COMPLETE") {
+    return {
+      text: getStrings(session.language).complete,
+      state: "COMPLETE",
+      language: session.language,
+      questionIndex: 10,
+      answerValue: null,
+      playQuestionAudio: false
+    };
+  }
 
-        case 'WAITING_FOR_ANSWER':
-            const num = parseNumber(transcript, session.language);
-            if (num !== null) {
-                session.pendingAnswer = num;
-                session.state = 'CONFIRM_ANSWER';
-                return { text: CONFIRM_PROMPT[session.language](num), state: session.state };
-            } else {
-                return { text: ERROR_UNRECOGNIZED[session.language], state: session.state };
-            }
+  if (session.state === "CONFIRM_ANSWER") {
+    return {
+      text: getStrings(session.language).confirmPrompt(session.pendingAnswer),
+      state: "CONFIRM_ANSWER",
+      language: session.language,
+      questionIndex: session.currentQuestionIndex + 1,
+      answerValue: session.pendingAnswer,
+      playQuestionAudio: false
+    };
+  }
 
-        case 'CONFIRM_ANSWER':
-            const confirmed = parseConfirmation(transcript, session.language);
-            if (confirmed === true) {
-                // Save answer
-                const q = await getQuestion(session.currentQuestionIndex, session.language);
-                await pool.query(
-                    "INSERT INTO responses (user_id, question_id, answer_int, answer_raw) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, question_id) DO UPDATE SET answer_int = $3, answer_raw = $4",
-                    [session.userId, q.id, session.pendingAnswer, transcript]
-                );
+  if (isRepeatCommand(transcript)) {
+    return questionResponse(session);
+  }
 
-                session.currentQuestionIndex++;
-                const nextQ = await getQuestion(session.currentQuestionIndex, session.language);
-                
-                if (nextQ) {
-                    session.state = 'WAITING_FOR_ANSWER';
-                    return { text: `${NEXT_PROMPT[session.language]} Question ${session.currentQuestionIndex + 1}. ${nextQ.text}`, state: session.state };
-                } else {
-                    session.state = 'COMPLETE';
-                    return { text: TRANSLATIONS.complete[session.language], state: session.state };
-                }
-            } else if (confirmed === false) {
-                session.state = 'WAITING_FOR_ANSWER';
-                const currentQ = await getQuestion(session.currentQuestionIndex, session.language);
-                return { text: `Okay, let's try again. Question ${session.currentQuestionIndex + 1}. ${currentQ.text}`, state: session.state };
-            } else {
-                return { text: "Please say yes or no.", state: session.state };
-            }
+  const strings = getStrings(session.language);
 
-        case 'COMPLETE':
-            return { text: TRANSLATIONS.complete[session.language], state: 'COMPLETE' };
+  if (!transcript.trim()) {
+    const question = await getQuestion(
+      session.currentQuestionIndex,
+      session.language
+    );
 
-        default:
-            return { text: "System error.", state: 'START' };
-    }
-}
+    return questionResponse(
+      session,
+      `${strings.errorSilence} ${question?.text || ""}`.trim()
+    );
+  }
 
-async function repeatCurrentState(session) {
-    if (session.state === 'LANGUAGE_SELECTION') {
-        return { text: TRANSLATIONS.welcome, state: session.state };
-    }
-    if (session.state === 'WAITING_FOR_ANSWER' || session.state === 'ASK_QUESTION') {
-        const q = await getQuestion(session.currentQuestionIndex, session.language);
-        return { text: `Question ${session.currentQuestionIndex + 1}. ${q.text}`, state: session.state };
-    }
-    if (session.state === 'CONFIRM_ANSWER') {
-        return { text: CONFIRM_PROMPT[session.language](session.pendingAnswer), state: session.state };
-    }
-    return { text: "I'm sorry, I cannot repeat that.", state: session.state };
+  const answer = parseNumber(transcript);
+
+  if (!Number.isInteger(answer)) {
+    const question = await getQuestion(
+      session.currentQuestionIndex,
+      session.language
+    );
+
+    return questionResponse(
+      session,
+      `${strings.errorUnrecognized} ${question?.text || ""}`.trim()
+    );
+  }
+
+  session.pendingAnswer = answer;
+  session.pendingTranscript = transcript;
+  session.state = "CONFIRM_ANSWER";
+
+  return {
+    text: strings.confirmPrompt(answer),
+    state: session.state,
+    language: session.language,
+    questionIndex: session.currentQuestionIndex + 1,
+    answerValue: answer,
+    playQuestionAudio: false
+  };
 }
 
 module.exports = {
-    handleConversationState
+  handleConversationState,
+  normalizeLanguage,
+  parseNumber
 };

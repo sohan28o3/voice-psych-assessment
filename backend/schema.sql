@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS users (
   user_id SERIAL PRIMARY KEY,
-  language VARCHAR(10) NOT NULL,
+  language VARCHAR(10) NOT NULL CHECK (language IN ('en', 'hi', 'te')),
   created_at TIMESTAMP DEFAULT NOW()
 );
 
@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS questions (
   q_order INT NOT NULL,
   english_text TEXT NOT NULL,
   hindi_text TEXT NOT NULL,
-  tamil_text TEXT DEFAULT ''
+  telugu_text TEXT NOT NULL,
+  UNIQUE (instrument, q_order)
 );
 
 CREATE TABLE IF NOT EXISTS responses (

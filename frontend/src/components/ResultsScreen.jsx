@@ -1,32 +1,109 @@
-import React from 'react';
+import React, { useMemo } from "react";
 
-export default function ResultsScreen({ score }) {
-  const getStressInfo = (s) => {
-    if (s <= 13) return { label: 'Low Stress', color: '#22C55E', msg: 'You seem to be managing your stress well.' };
-    if (s <= 26) return { label: 'Moderate Stress', color: '#F59E0B', msg: 'You are experiencing some stress. Consider mindfulness practices.' };
-    return { label: 'High Stress', color: '#EF4444', msg: 'Your stress levels are high. It might be helpful to talk to a professional.' };
+export default function ResultsScreen({ score, language }) {
+  const normalizedLanguage = useMemo(() => {
+    const lang = String(language || "").toLowerCase().trim();
+    if (lang.startsWith("hi")) return "hi";
+    if (lang.startsWith("te")) return "te";
+    return "en";
+  }, [language]);
+
+  const ui = {
+    en: {
+      title: "Assessment Complete",
+      scoreLabel: "Score:",
+      takeAgain: "Take Again",
+      note: "This score is a screening result, not a medical diagnosis.",
+      levels: {
+        low: {
+          label: "Low Perceived Stress",
+          msg: "Your responses fall in the lower range of the PSS-10 score."
+        },
+        moderate: {
+          label: "Moderate Perceived Stress",
+          msg: "Your responses fall in the moderate range of the PSS-10 score."
+        },
+        high: {
+          label: "High Perceived Stress",
+          msg: "Your responses fall in the higher range of the PSS-10 score."
+        }
+      }
+    },
+    hi: {
+      title: "मूल्यांकन पूरा हुआ",
+      scoreLabel: "स्कोर:",
+      takeAgain: "फिर से शुरू करें",
+      note: "यह स्कोर केवल एक स्क्रीनिंग परिणाम है; यह चिकित्सीय निदान नहीं है।",
+      levels: {
+        low: {
+          label: "कम महसूस किया गया तनाव",
+          msg: "आपके उत्तर PSS-10 स्कोर की निचली सीमा में हैं।"
+        },
+        moderate: {
+          label: "मध्यम महसूस किया गया तनाव",
+          msg: "आपके उत्तर PSS-10 स्कोर की मध्यम सीमा में हैं।"
+        },
+        high: {
+          label: "अधिक महसूस किया गया तनाव",
+          msg: "आपके उत्तर PSS-10 स्कोर की ऊँची सीमा में हैं।"
+        }
+      }
+    },
+    te: {
+      title: "మూల్యాంకనం పూర్తైంది",
+      scoreLabel: "స్కోర్:",
+      takeAgain: "మళ్లీ ప్రారంభించండి",
+      note: "ఈ స్కోర్ ఒక స్క్రీనింగ్ ఫలితం మాత్రమే; ఇది వైద్య నిర్ధారణ కాదు.",
+      levels: {
+        low: {
+          label: "తక్కువగా అనిపించిన ఒత్తిడి",
+          msg: "మీ సమాధానాలు PSS-10 స్కోర్‌లో తక్కువ పరిధిలో ఉన్నాయి."
+        },
+        moderate: {
+          label: "మధ్యస్థంగా అనిపించిన ఒత్తిడి",
+          msg: "మీ సమాధానాలు PSS-10 స్కోర్‌లో మధ్యస్థ పరిధిలో ఉన్నాయి."
+        },
+        high: {
+          label: "ఎక్కువగా అనిపించిన ఒత్తిడి",
+          msg: "మీ సమాధానాలు PSS-10 స్కోర్‌లో ఎక్కువ పరిధిలో ఉన్నాయి."
+        }
+      }
+    }
   };
 
-  const info = getStressInfo(score);
+  const text = ui[normalizedLanguage];
+  const numericScore = Number(score);
+
+  const getStressInfo = (value) => {
+    if (value <= 13) return { ...text.levels.low, tone: "low" };
+    if (value <= 26) return { ...text.levels.moderate, tone: "moderate" };
+    return { ...text.levels.high, tone: "high" };
+  };
+
+  const info = getStressInfo(Number.isFinite(numericScore) ? numericScore : 0);
 
   return (
     <div className="card results-screen animate-fade-in">
-      <div className="celebration-icon">🎉</div>
-      <h2 className="title">Assessment Complete</h2>
-      
+      <div className="celebration-icon">✓</div>
+      <h2 className="title">{text.title}</h2>
+
       <div className="score-display">
-        <span className="score-label">Score:</span>
-        <span className="score-value">{score} <small>/ 40</small></span>
+        <span className="score-label">{text.scoreLabel}</span>
+        <span className="score-value">
+          {Number.isFinite(numericScore) ? numericScore : "—"} <small>/ 40</small>
+        </span>
       </div>
 
-      <div className="category-badge" style={{ backgroundColor: `${info.color}20`, color: info.color }}>
-        {info.label}
-      </div>
+      <div className={`category-badge category-${info.tone}`}>{info.label}</div>
+      <p className="subtitle results-message">{info.msg}</p>
+      <p className="hint-text">{text.note}</p>
 
-      <p className="subtitle">{info.msg}</p>
-
-      <button className="btn-secondary" onClick={() => window.location.reload()}>
-        Take Again
+      <button
+        type="button"
+        className="btn-secondary"
+        onClick={() => window.location.reload()}
+      >
+        {text.takeAgain}
       </button>
     </div>
   );

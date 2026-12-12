@@ -7,13 +7,15 @@ A modern, IVR-style conversational psychometric evaluation tool designed to cond
 ## 🌟 Key Features
 
 - **IVR-Style Conversational Flow:** Operates like a voice assistant, guiding the user from language selection to final results without requiring manual form input.
-- **Multilingual Support:** Full assessment capability in **English**, **Hindi**, and **Tamil**.
+- **Multilingual Support:** Full assessment capability in **English**, **Hindi**, and **Telugu**.
 - **Voice-First UI:**
   - **Animated Voice Indicator:** Visual feedback for listening (waveform), processing (rotating), and speaking (pulsing).
   - **Progress Tracking:** Real-time progress bar and question numbering.
   - **Dynamic Question Cards:** Displays questions and the 0-4 Likert scale in the selected language.
 - **Smart NLP Parsing:**
   - Recognizes spoken numbers (0-4) and language names across multiple dialects.
+  - Resolves explicit self-corrections and rejects unresolved multiple answers.
+  - Uses a confidence-gated multilingual TF-IDF logistic-regression fallback for variable responses.
   - Confirmation step: "You said 2. Is that correct?" to ensure data accuracy.
   - Supports the "Repeat" command at any time.
 - **Automated Scoring:** Calculates the PSS-10 score (handling reverse-coded items) and categorizes stress levels (Low, Moderate, High).
@@ -23,15 +25,14 @@ A modern, IVR-style conversational psychometric evaluation tool designed to cond
 ## 🛠️ Tech Stack
 
 ### Frontend
-- **React 19 (Vite)**
+- **React 18 (Vite)**
 - **MediaRecorder API:** For high-quality microphone capture.
 - **Vanilla CSS:** Modern, minimalist design with custom keyframe animations.
 
 ### Backend
 - **Node.js & Express**
-- **PostgreSQL:** Relational storage for users, multilingual questions, and responses.
+- **SQLite:** Zero-configuration local storage for users, multilingual questions, and responses.
 - **Sarvam AI Integration:**
-  - `bulbul:v3` for high-quality Text-to-Speech (TTS).
   - `saaras:v3` for robust Speech-to-Text (STT).
 
 ---
@@ -46,16 +47,17 @@ A modern, IVR-style conversational psychometric evaluation tool designed to cond
 │   │   └── responses.js     # Scoring & User management
 │   ├── services/
 │   │   └── conversationManager.js # State Machine & Parsing Logic
-│   ├── db.js                # Database connection pool
+│   ├── db.js                # SQLite initialization and query adapter
+│   ├── data/                # Local database (created automatically, ignored by Git)
 │   ├── schema.sql           # Database table definitions
-│   └── seed.sql             # PSS-10 Questions (EN, HI, TA)
+│   └── seed.sql             # PSS-10 Questions (EN, HI, TE)
 ├── frontend/
 │   ├── src/
 │   │   ├── components/      # Modular UI (Start, Question, Results, etc.)
 │   │   ├── api.js           # API Communication services
 │   │   ├── App.jsx          # Main Voice Loop controller
 │   │   └── style.css        # AI-assistant styling & animations
-└── docker-compose.yml       # Multi-container setup
+└── frontend/                # React/Vite client
 ```
 
 ---
@@ -63,8 +65,7 @@ A modern, IVR-style conversational psychometric evaluation tool designed to cond
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js (v18+)
-- PostgreSQL
+- Node.js 22.5 or newer (for the built-in SQLite driver)
 - Sarvam AI API Key
 
 ### Backend Setup
@@ -73,21 +74,15 @@ A modern, IVR-style conversational psychometric evaluation tool designed to cond
    cd backend
    npm install
    ```
-2. Create a `.env` file in the `backend` directory:
+2. Copy `backend/.env.example` to `backend/.env`, then configure it:
    ```env
    SARVAM_API_KEY=your_sarvam_key_here
-   DB_USER=your_db_user
-   DB_PASSWORD=your_db_password
-   DB_NAME=psydb
-   DB_HOST=localhost
-   DB_PORT=5432
+   SQLITE_DB_PATH=data/assessment.db
+   CORS_ORIGINS=http://localhost:5173
    ```
-3. Initialize the database:
-   ```bash
-   psql -U your_user -d psydb -f schema.sql
-   psql -U your_user -d psydb -f seed.sql
-   ```
-4. Start the server:
+   If the frontend is hosted somewhere other than Vite's default URL, set
+   `CORS_ORIGINS` to a comma-separated list of allowed origins.
+3. Start the server. SQLite creates and seeds the database automatically:
    ```bash
    npm run dev
    ```
@@ -108,13 +103,28 @@ A modern, IVR-style conversational psychometric evaluation tool designed to cond
 ## 📝 Usage
 
 1. Click **"Start Assessment"**.
-2. **Language Selection:** Say "English", "Hindi", or "Tamil" when prompted.
+2. **Language Selection:** Choose English, Hindi, or Telugu.
 3. **Answering:** Listen to the question and respond with a number from **0 to 4** (e.g., "Two" or "शून्य").
-4. **Confirmation:** Say **"Yes"** to confirm your answer or **"No"** to try that question again.
-5. **Repeat:** Say **"Repeat"** at any time to hear the current prompt again.
+4. **Confirmation:** Select **Confirm** to save the detected answer, or **Answer Again** to retry.
+5. **Repeat:** Select **Play Question** to hear the current prompt again.
 6. **Results:** View your total stress score and category at the end.
 
 ---
 
 ## ⚖️ License
 This project is licensed under the MIT License.
+
+## Development checks
+
+Run backend unit tests with `npm test` from `backend`, and build the frontend
+with `npm run build` from `frontend`.
+
+The transcript interpreter is hybrid: deterministic rules handle explicit
+answers and corrections first, while a local ML model handles selected
+free-form responses. Low-confidence or ambiguous responses are never forced
+onto the 0-4 scale; the application asks the participant to answer again.
+Run `npm run ml:evaluate` from `backend` to evaluate the packaged model.
+See `ml/README.md` for training and validation details.
+
+The default database file is `backend/data/assessment.db`. Stop the backend and
+copy that file to make a backup. Set `SQLITE_DB_PATH` to use a different path.

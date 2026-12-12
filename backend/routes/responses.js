@@ -1,6 +1,8 @@
 const express = require("express");
 const router = express.Router();
 const pool = require("../db");
+const { normalizeLanguage } = require("../utils/language");
+const { isLikertAnswer, scorePss10 } = require("../services/scoring");
 
 /**
  * Helpers
@@ -8,9 +10,6 @@ const pool = require("../db");
 function toInt(val) {
   const n = Number(val);
   return Number.isFinite(n) ? n : NaN;
-}
-function isLikert04(n) {
-  return Number.isInteger(n) && n >= 0 && n <= 4;
 }
 
 /**
@@ -20,13 +19,7 @@ function isLikert04(n) {
  */
 router.post("/start", async (req, res) => {
   try {
-    const requestedLanguage = String(req.body?.language || "en")
-      .toLowerCase()
-      .trim();
-
-    let language = "en";
-    if (requestedLanguage.startsWith("hi")) language = "hi";
-    else if (requestedLanguage.startsWith("te")) language = "te";
+    const language = normalizeLanguage(req.body?.language);
 
     const result = await pool.query(
       "INSERT INTO users(language) VALUES($1) RETURNING user_id",
@@ -58,7 +51,7 @@ router.post("/", async (req, res) => {
     if (!Number.isInteger(questionId) || questionId <= 0) {
       return res.status(400).json({ error: "questionId must be a positive integer" });
     }
-    if (!isLikert04(answerInt)) {
+    if (!isLikertAnswer(answerInt)) {
       return res.status(400).json({
         error: "answerInt must be an integer between 0 and 4",
         received: req.body?.answerInt
@@ -102,42 +95,30 @@ router.get("/score", async (req, res) => {
 
     const r = await pool.query(
       `
-      SELECT DISTINCT ON (q.q_order) q.q_order, r.answer_int
+      SELECT q.q_order, r.answer_int
       FROM responses r
       JOIN questions q ON q.question_id = r.question_id
       WHERE r.user_id = $1 AND q.instrument = 'PSS-10'
-      ORDER BY q.q_order ASC, r.created_at DESC
+      ORDER BY q.q_order ASC
       `,
       [userId]
     );
 
-    if (r.rows.length < 10) {
-      return res.status(400).json({
-        error: "Not enough answers to score PSS-10",
-        answered: r.rows.length
-      });
+    let score;
+    try {
+      score = scorePss10(r.rows);
+    } catch (error) {
+      if (error.code === "INCOMPLETE_PSS_10") {
+        return res.status(400).json({
+          error: "Not enough valid answers to score PSS-10",
+          answered: r.rows.length,
+          missing: error.missing
+        });
+      }
+      throw error;
     }
 
-    const reverseSet = new Set([4, 5, 7, 8]);
-
-    let total = 0;
-    const breakdown = r.rows.map((row) => {
-      const qOrder = Number(row.q_order);
-      const raw = Number(row.answer_int);
-
-      // Safety: if something invalid is stored, fail cleanly
-      if (!isLikert04(raw)) {
-        throw new Error(`Invalid stored answer_int for q_order ${qOrder}: ${row.answer_int}`);
-      }
-
-      const reversed = reverseSet.has(qOrder);
-      const scored = reversed ? 4 - raw : raw;
-
-      total += scored;
-      return { q_order: qOrder, raw, scored, reversed };
-    });
-
-    res.json({ instrument: "PSS-10", total, breakdown });
+    res.json({ instrument: "PSS-10", ...score });
   } catch (e) {
     console.error("Score calculation failed:", e);
     res.status(500).json({ error: "Score calculation failed" });

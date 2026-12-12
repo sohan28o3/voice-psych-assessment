@@ -1,25 +1,13 @@
 const express = require("express");
 const pool = require("../db");
+const { getQuestionTextColumn, normalizeLanguage } = require("../utils/language");
 
 const router = express.Router();
-
-function normalizeLanguage(value) {
-  const language = String(value || "").toLowerCase().trim();
-  if (language.startsWith("hi")) return "hi";
-  if (language.startsWith("te")) return "te";
-  return "en";
-}
-
-function getTextColumn(language) {
-  if (language === "hi") return "hindi_text";
-  if (language === "te") return "telugu_text";
-  return "english_text";
-}
 
 router.get("/", async (req, res) => {
   try {
     const language = normalizeLanguage(req.query.lang);
-    const textColumn = getTextColumn(language);
+    const textColumn = getQuestionTextColumn(language);
 
     const result = await pool.query(
       `SELECT question_id, q_order, ${textColumn} AS text

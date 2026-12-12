@@ -1,0 +1,104 @@
+VOICE-BASED PSS-10 RESEARCH HANDOFF
+Workspace snapshot, 7 December 2026
+
+COPY-PASTE PROMPT FOR THE DRAFTING AGENT
+
+Use this file as the evidence packet for a research manuscript on multilingual voice-based administration of the 10-item Perceived Stress Scale (PSS-10). First ask me which deliverable, venue and format I want, and whether the study status or protocol has changed. If I confirm there are no participant results, write a prototype-and-protocol manuscript in future tense for study procedures. Use the most specific draft protocol below as the provisional method. Verify citations against primary sources and mark consequential unknowns as author queries. Keep development results tied to their datasets and denominators. Any proposals you introduce should be identified as such. Avoid inventing recruitment, approval, results, claims of accessibility, or translation validation. Keep drafting in chat unless I request a file.
+
+1. PROJECT AND RESEARCH QUESTION
+
+Working study title: A Comparative Study of Voice-Based and Conventional PSS-10 Administration.
+Presenter on the supplied slides: Sohan Mutra. The draft HEC form lists Dr. Sujith Thomas as PI at BITS Pilani, K. K. Birla Goa Campus. Confirm author list, order, affiliations, and contributions with the author. Presenter and PI designations alone do not establish manuscript authorship.
+
+The PSS-10 is a self-report measure of perceived stress over the past month. Participants answer ten items on an ordered 0–4 frequency scale (never through very often). Reverse-score items 4, 5, 7 and 8 as 4 minus the response, then sum all ten scored values for a 0–40 total. Higher totals indicate greater perceived stress. The instrument is used here for research. Speech is the input channel for the participant's own response, not a source of acoustic stress biomarkers.
+
+Research question from the slides: How closely do item responses and total scores from the voice application agree with pen-and-paper administration in the same participants? Secondary questions concern recognition of the respondent's intended value, retries, completion burden and usability. Paper is a comparator mode. An independently noted spoken response is the reference for capture fidelity. The two comparisons answer different questions.
+
+Motivation: spoken prompts and answers could help people who prefer listening or find text-based forms difficult. Listening instead of reading, having to speak aloud, moving through one item at a time, and confirming an interpretation can each affect the response process. Potential contributions include a three-language prototype with error recovery, an account of its engineering trade-offs, and a paired evaluation design that distinguishes score agreement from capture errors. Novelty relative to prior work needs a literature search.
+
+2. IMPLEMENTED PROTOTYPE
+
+Supports English, Hindi and Telugu (en, hi, te). React/Vite browser client, Node.js/Express backend, SQLite. The front end selects a language, presents written question text and response options, plays the question audio, displays progress/recording status, and records the spoken answer via MediaRecorder. The prompt can be replayed. The browser prefers WebM/Opus when supported. Audio is uploaded to the backend, which forwards it to Sarvam AI's saaras:v3 speech-to-text API in transcribe mode with the appropriate language code. The transcript is interpreted as 0–4 or flagged for another attempt. The current confirmation card displays the transcript and candidate value and offers Confirm and Answer Again. Confirming persists the answer and advances the session.
+
+Question playback evolved from repeated runtime Sarvam TTS calls to static WAV assets. The technical note attributes offline generation to AI4Bharat Indic Parler-TTS and reports manual review and regeneration for pronunciation, pacing and intelligibility. The asset tree contains ten WAVs per language (30 total). This design removes per-item runtime TTS calls for fixed questions and uses a consistent audio file for each item. Live answer transcription still depends on the network and Sarvam. No measured latency, cost, intelligibility improvement or native-speaker validation protocol was supplied.
+
+Interpretation pipeline: normalize transcript; handle explicit self-correction; return unclear for marked uncertainty; reject unresolved multiple numeric values; apply multilingual digit, number-word and frequency-expression rules; then try a local statistical fallback. For example, “two, actually three” can resolve to 3, while “two or three” is ambiguous. The fallback uses word unigrams and bigrams plus character 3–5 grams with TF-IDF, and multinomial logistic regression over classes 0, 1, 2, 3, 4 and unclear. A numeric prediction requires probability at least 0.50 and a top-two probability margin of at least 0.10. Model training is offline in Python. Node performs inference from a JSON export. Low-confidence, ambiguous and empty responses cannot silently become a stored answer through the confirmation flow.
+
+Audio uploads use in-memory multipart handling in the conversation route. The app's database has users, multilingual questions, and responses. The confirmation path stores a numeric answer and the associated transcript in answer_raw. Active conversation state is in server memory, so restarting the backend can interrupt an unfinished session. The general prototype shows a total and category at the end. Complete and correctly keyed answer sets are required for standard scoring. The browser client is voice-first with a visual interface and on-screen controls. Hands-free or screen-reader-accessible operation has not been established. No jurisdiction-specific or provider-side privacy promise follows from in-memory app handling.
+
+Engineering challenges reported in the technical note include Hindi and Telugu pronunciation and pacing, recognition of short or ambiguous answers across accents/noise conditions, browser microphone permissions and recorder format differences, network/API interruption, and multilingual normalization. These are development observations without supplied incidence rates.
+
+3. AVAILABLE DEVELOPMENT EVIDENCE
+
+A. Python fallback classifier benchmark (ml/train_model.py and ml/evaluation.json)
+
+120 labeled bootstrap texts in the three languages, including Romanized forms. Five deterministic sentence templates per example, including the unchanged form, produced 600 rows. Class-stratified split after augmentation, seed 20261026, with 480 train and 120 test rows. Each test class contains 20 examples. The benchmark model is fit on the training partition. The deployable JSON model is subsequently refit on all 600 rows.
+
+Six-class argmax accuracy: 107/120 = 89.17%. Unconditional confusion matrix, rows are reference, columns are prediction, order 0, 1, 2, 3, 4, unclear:
+19  0  0  1  0  0
+ 0 19  0  1  0  0
+ 0  2 14  4  0  0
+ 0  1  1 16  2  0
+ 0  0  1  0 19  0
+ 0  0  0  0  0 20
+
+Gated classifier: 35/120 accepted (29.17%), all 35 correct. Mapping abstentions to unclear yields 55/120 correct (45.83%). The JSON key safePipelineAccuracy describes this gated model, not the rules-plus-ML runtime or a voice session.
+
+Split audit: reconstructing the seeded partition with base-example IDs found that all 120 test rows, derived from 82 distinct base examples, share a base example with at least one training variant. Report this as a development check on related text. An independent text benchmark should split by underlying utterance before augmentation. For consented human speech, keep speakers disjoint across partitions and evaluate on an untouched test set.
+
+B. Runtime interpreter smoke check (backend/scripts/evaluate-transcript-model.js)
+
+Rerun on 7 December 2026 with npm run ml:evaluate. On the 120 original bootstrap text rows, 106/120 (88.33%) matched the six-class expected outcome. There were 86 numeric outputs, all matching the label, and 34 abstentions (20 correctly labeled unclear and 14 originally labeled numeric). Correct numeric outputs by reference class 0 through 4: 20, 15, 15, 17, 19, each out of 20. The script calls the metric endToEndAccuracy, but its input is text and the deployed fallback was refit using these examples and their variants. It is an in-sample interpreter smoke check. Figures A and B use different partitions and different decision rules, so a difference between them does not measure an improvement.
+
+C. Software verification
+
+npm test in backend passed all 14 tests on 7 December 2026. These cover language normalization, numeric/frequency parsing, repeat requests, self-correction and ambiguity, ML/fallback behavior, reverse scoring and incomplete sets, non-audio upload rejection, rate limiting, SQLite persistence, and the simulated full conversation. These checks do not measure speech recognition, participant outcomes or psychometric validity.
+
+4. MOST SPECIFIC DRAFT PARTICIPANT PROTOCOL
+
+Source: output/docx/hec_study_forms/01_HEC_Protocol_Form.docx. It is a draft submission form with pending fields and supplies no approval determination. The separate earlier version 0.1 protocol (13 November 2026) leaves several decisions open and proposes some different procedures. The four project slides summarize the design. Use the detailed HEC form as the provisional account and ask for the final approved version and actual conduct before reporting study results.
+
+Design: prospective within-participant method comparison, one language and one in-person session at BITS Pilani, K. K. Birla Goa Campus. Voice first then paper, or paper first then voice. Use a pre-generated random allocation list balanced within language. Both modes should use the same item wording, recall period, item order, response anchors and scoring in that language. Three-minute symbol-matching distractor without feedback between modes. Proposed session length 20–25 minutes. Scores and stress categories hidden throughout. Counterbalancing distributes order effects. A short distractor does not eliminate recall.
+
+Participants: draft eligibility is adults 18+ who independently read, hear and speak the chosen study language. Recruitment is primarily from the college community, using email and WhatsApp invitations with private sign-up. Other eligible adults may participate. Feasibility target is 72 paired sessions, with English 30 (15 per order), Hindi 30 (15 per order), and Telugu 12 (6 per order). Telugu is exploratory/descriptive. These are planned targets, not achieved counts or a power calculation. The draft proposed approximately December 2026 through February 2027, subject to clearance. Actual dates and enrollment are unknown.
+
+Session: obtain written consent, assign a coded participant ID, collect age band, language choice and frequency of use, administer both versions and the distractor, collect brief usability and preference responses, then debrief. In the voice condition participants are instructed to speak a number 0–4 and can confirm or retry. An authorized language-proficient researcher independently notes the first spoken number before seeing the app interpretation or hearing any read-back, recording a coded item-level value or unclear flag. This is the proposed reference procedure. Audio recording for later annotator review is a different design and would require separate confirmation and approval.
+
+Primary analysis: complete-pair voice-minus-paper total score mean difference and Bland–Altman limits of agreement with confidence intervals, estimated separately in English and Hindi. Examine differences by administration order. Summarize Telugu descriptively and report incomplete sessions and available reasons. The form specifies an estimation study without a prespecified equivalence margin. A high correlation, small mean bias, or nonsignificant difference alone would not show interchangeability. Examine the spread and dependence of differences on score magnitude.
+
+Secondary outcomes in the detailed form: exact item-level voice–paper matches; first-pass recognition against clear observer-coded responses (including failure when the app returns no interpretable value); unclear observer judgments; retries; final confirmations; usability and preference. Three five-point usability items address understanding the spoken prompts, answering by voice, and knowing whether the intended answer was captured. Mode preference options are voice, paper and neither. The slides also name completion time, and the earlier protocol suggests weighted kappa and ICC. The detailed form's statistical section does not list these as primary analyses or commit to these additional measures. Confirm whether they are recorded and prespecified. If reporting pooled item- or attempt-level uncertainty, account for observations clustered within participants.
+
+Ethics and data plan from the draft: voluntary consent, ability to pause/stop, no skipped items within a completed assessment, no monetary compensation, no study fee, no funding stated. Coded records include paper answers, scores, background/usability responses, observer notes, transcripts and limited recognition logs. Separate consent and scheduling data, lock paper records, use encrypted institutional storage with restricted access, and accept deletion requests by study code within 30 days. Planned configuration avoids retaining raw audio in the study system. Response clips still go to Sarvam. PI confirmation is pending for processing location, retention, training/reuse and deletion options, institutional retention, and backup limitations. No approved retention or provider assurance is established here. Report aggregate or appropriately de-identified results.
+
+5. RECONCILIATION AND AUTHOR QUERIES
+
+- Has the study been approved, started or completed? Obtain the approved protocol version, HEC reference/date as applicable, actual dates, exclusions, recruitment, paired counts and analysis outputs before drafting findings. No completed participant-level comparison or approval was found in the reviewed materials.
+- Which source, wording and permission apply to each English, Hindi and Telugu instrument version? The technical note describes the wording as validated, but supporting translation provenance or psychometric validation was not provided. Examine spoken and written versions together.
+- Which exact study build was or will be used? Current repo shows a results screen and saves confirmed transcripts. The study form calls for hidden results and structured first-pass observations. Confirm score suppression, study-code linkage, timing, retries, logging of first proposals and failures, and whether any confirmation read-back exists. A results screen in the general app does not establish study deployment behavior.
+- Is the contribution a method comparison in adults able to use both modes, or an accessibility study with a specified population? The current independent reading/hearing/speaking eligibility can exclude people who experience the very paper-form barriers motivating the prototype. Generalize only to participants represented, and obtain representative accessibility evidence before asserting independent access gains.
+- Confirm final measures, analyzable denominators and missing-data rules, study-language assignment, order allocation, devices/environment, script and study materials, sample-size justification, and who observed responses. For recognition, distinguish observer uncertainty, ASR errors, interpretation errors, no candidate, and changes of mind where feasible.
+- If the research goal includes interchangeability, define and justify acceptable discrepancies in advance. If usability and accessibility are central, elicit assistance needs and barriers alongside preference and task completion.
+- The earlier generated manuscript at docs/voice-pss10-paper.tex is a secondary draft. It proposes some procedures beyond the detailed HEC form, including alternative audio review and an interview. Use primary project sources for facts about the proposed protocol.
+
+6. SOURCES FOR DRAFTING
+
+Project references (relative paths identify the workspace sources; their relevant content is summarized in this packet):
+- VoiceBasedPSS10_slides.pdf, four slides supplied by the user. Slide 1 defines the study and PSS-10. Slide 2 gives the question and accessibility motivation. Slide 3 diagrams language selection followed by playback, capture, transcription, response mapping, confirmation, saving and scoring. Slide 4 proposes the two sequences with a distractor and comparisons of answers, totals, duration and voice-recognition accuracy.
+- output/docx/hec_study_forms/01_HEC_Protocol_Form.docx, detailed draft study methods, eligibility, targets, analysis and data plan.
+- output/docx/hec_application_pack/03_Draft_Study_Protocol.docx, earlier draft 0.1 and unresolved alternatives.
+- docs/Voice_Assessment_Technical_Note.docx, audio-production history and development challenges. Source diagrams in docs/sarvam_runtime_architecture.png and docs/ai4bharat_prerecorded_architecture.png.
+- frontend/src/App.jsx, frontend/src/components/ConfirmationCard.jsx, frontend/src/components/ResultsScreen.jsx and frontend/public/audio/questions/, browser interaction and packaged audio.
+- backend/routes/conversation.js, backend/services/sarvam.js, backend/services/conversationManager.js, backend/services/transcriptRules.js, backend/services/transcriptInterpreter.js, backend/services/transcriptModel.js, backend/services/scoring.js, backend/schema.sql and backend/seed.sql, live data flow, rules, scoring and multilingual content.
+- ml/README.md, ml/data/transcripts.csv, ml/train_model.py, ml/evaluation.json, backend/scripts/evaluate-transcript-model.js and backend/test/core.test.js, model and software evidence.
+
+Primary literature starting points, with identifiers for verification:
+- Cohen, Kamarck and Mermelstein (1983), A Global Measure of Perceived Stress. Original PSS instrument research. https://doi.org/10.2307/2136404
+- Cohen and Williamson (1988), Perceived Stress in a Probability Sample of the United States. Short-form PSS work. https://www.cmu.edu/dietrich/psychology/stress-immunity-disease-lab/scales/pdf/cohen%2C-s.--williamson%2C-g.-1988.pdf
+- Bland and Altman (1986), Statistical Methods for Assessing Agreement Between Two Methods of Clinical Measurement. https://pubmed.ncbi.nlm.nih.gov/2868172/
+- Bennett et al. (2016), Mode Equivalence and Acceptability of Tablet Computer, Interactive Voice Response System, and Paper-Based Administration of PRO-CTCAE. A precedent for within-person mode comparison on another instrument. https://pubmed.ncbi.nlm.nih.gov/26892667/
+- Lee et al. (2021), Score Equivalence of Paper, Tablet, and Interactive Voice Response System-Based Versions of PROMIS, PRO-CTCAE, and Numerical Rating Scales Among Cancer Patients. Another mode-comparison precedent. https://doi.org/10.1186/s41687-021-00368-0
+- Koenecke et al. (2020), Racial Disparities in Automated Speech Recognition. A precedent for testing ASR across speaker populations, not evidence about this app or languages. https://doi.org/10.1073/pnas.1915768117
+
+Venue context: the user mentioned “Archive / ASSETS”; arXiv is an interpretation to confirm. For a future submission consult the applicable year's official ASSETS guidance and verify the track, accessibility and anonymization requirements and any preprint policy. ASSETS fit depends on the accessibility contribution and the evidence supporting it. The arXiv submission overview is at https://info.arxiv.org/help/submit/index.html and the ASSETS 2027 homepage is at https://assets27.sigaccess.org/index.html.
+
+The packet contains research-relevant context and aggregate engineering metrics. Credentials, databases, participant records, private contact details, and operational ethics paperwork are omitted for external upload.

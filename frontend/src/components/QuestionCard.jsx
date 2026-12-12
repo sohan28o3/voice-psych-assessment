@@ -1,11 +1,5 @@
 import React from "react";
-
-function normalizeLanguage(value) {
-  const lang = String(value || "").toLowerCase().trim();
-  if (lang.startsWith("hi")) return "hi";
-  if (lang.startsWith("te")) return "te";
-  return "en";
-}
+import { normalizeLanguage } from "../i18n";
 
 export default function QuestionCard({
   questionText,

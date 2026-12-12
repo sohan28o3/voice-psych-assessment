@@ -13,10 +13,11 @@ export default function StartScreen({ onStart }) {
       </div>
       <h1 className="title">Voice Stress Assessment</h1>
       <p className="subtitle">A voice-based evaluation using the PSS-10 scale.</p>
-      <button className="btn-primary" onClick={onStart}>
+      <button type="button" className="btn-primary" onClick={onStart}>
         Start Assessment
       </button>
       <p className="hint-text">You will respond using your voice.</p>
+      <a className="dashboard-entry-link" href="/dashboard">View assessment dashboard →</a>
     </div>
   );
 }

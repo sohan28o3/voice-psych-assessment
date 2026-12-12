@@ -1,0 +1,121 @@
+language,label,text
+en,0,not at all
+en,0,it has not happened
+en,0,I have not felt that way
+en,0,not even once
+en,0,this did not occur
+en,0,hardly ever at all
+en,0,I cannot remember it happening
+en,0,there were no such occasions
+en,0,I did not experience this
+en,0,absolutely not
+hi,0,ऐसा बिल्कुल नहीं हुआ
+hi,0,मुझे ऐसा महसूस नहीं हुआ
+hi,0,एक भी बार नहीं हुआ
+hi,0,aisa bilkul nahi hua
+hi,0,mujhe aisa mehsoos nahi hua
+te,0,అలా అసలు జరగలేదు
+te,0,నాకు అలా అనిపించలేదు
+te,0,ఒక్కసారి కూడా లేదు
+te,0,ala asalu jaragaledu
+te,0,naku ala anipinchaledu
+en,1,only once or twice
+en,1,on very few occasions
+en,1,it was extremely rare
+en,1,hardly at all
+en,1,once in a great while
+en,1,not usually
+en,1,only on rare days
+en,1,it barely happened
+en,1,very infrequently
+en,1,just a little
+hi,1,सिर्फ एक दो बार
+hi,1,बहुत ही कम हुआ
+hi,1,कभी कभार हुआ
+hi,1,sirf ek do baar
+hi,1,kabhi kabhar hua
+te,1,చాలా అరుదుగా జరిగింది
+te,1,ఒకటి రెండు సార్లు మాత్రమే
+te,1,అరుదైన సందర్భాల్లో
+te,1,chala aruduga jarigindi
+te,1,okati rendu sarlu matrame
+en,2,now and then
+en,2,once in a while
+en,2,on some days
+en,2,from time to time
+en,2,it happened occasionally
+en,2,about half the time
+en,2,moderately frequently
+en,2,neither rarely nor frequently
+en,2,every so often
+en,2,here and there
+hi,2,समय समय पर
+hi,2,कुछ दिनों में हुआ
+hi,2,आधा समय ऐसा हुआ
+hi,2,samay samay par
+hi,2,kuch dinon mein hua
+te,2,అప్పుడప్పుడు జరిగింది
+te,2,కొన్ని రోజుల్లో జరిగింది
+te,2,సగం సమయం అలా ఉంది
+te,2,appudappudu jarigindi
+te,2,konni rojullo jarigindi
+en,3,it happened quite regularly
+en,3,on many days
+en,3,more often than not
+en,3,it was a regular experience
+en,3,quite frequently
+en,3,most weeks
+en,3,it happened a lot
+en,3,on numerous occasions
+en,3,pretty frequently
+en,3,it was common for me
+hi,3,कई दिनों में हुआ
+hi,3,नियमित रूप से हुआ
+hi,3,ज्यादातर समय ऐसा हुआ
+hi,3,kai dinon mein hua
+hi,3,niyamit roop se hua
+te,3,చాలా రోజులలో జరిగింది
+te,3,క్రమం తప్పకుండా జరిగింది
+te,3,ఎక్కువ సమయం అలా ఉంది
+te,3,chala rojullo jarigindi
+te,3,kramam tappakunda jarigindi
+en,4,almost all the time
+en,4,every single day
+en,4,it happened constantly
+en,4,nearly every occasion
+en,4,all the time for me
+en,4,it was extremely frequent
+en,4,on practically every day
+en,4,without exception
+en,4,it kept happening continuously
+en,4,as frequently as possible
+hi,4,लगातार ऐसा हुआ
+hi,4,लगभग हर दिन हुआ
+hi,4,हर समय ऐसा लगा
+hi,4,lagatar aisa hua
+hi,4,lagbhag har din hua
+te,4,దాదాపు ప్రతి రోజు జరిగింది
+te,4,నిరంతరం అలా జరిగింది
+te,4,అన్ని సమయాల్లో అలా ఉంది
+te,4,dadapu prati roju jarigindi
+te,4,nirantaram ala jarigindi
+en,unclear,I am not sure
+en,unclear,I do not know
+en,unclear,it depends on the situation
+en,unclear,I cannot decide
+en,unclear,please ask me again
+en,unclear,I did not understand the question
+en,unclear,maybe one answer or another
+en,unclear,it varies too much to choose
+en,unclear,I would rather not answer
+en,unclear,there is no single answer
+hi,unclear,मुझे पता नहीं
+hi,unclear,मैं तय नहीं कर सकता
+hi,unclear,सवाल समझ नहीं आया
+hi,unclear,mujhe pata nahi
+hi,unclear,main tay nahi kar sakta
+te,unclear,నాకు తెలియదు
+te,unclear,నేను నిర్ణయించలేను
+te,unclear,ప్రశ్న అర్థం కాలేదు
+te,unclear,naku teliyadu
+te,unclear,nenu nirnayinchalenu

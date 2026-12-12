@@ -1,10 +1,11 @@
 # Voice Psychometric Assessment - Corrected Working Baseline
 
-This cleaned version uses the assets actually present in the uploaded project:
+This cleaned version uses the assets present in the project:
 
 - English (`en`)
+- Hindi (`hi`)
 - Telugu (`te`)
-- 10 prerecorded WAV questions per language
+- 10 prerecorded WAV questions for each language
 - Sarvam Speech-to-Text for spoken answers
 - PSS-10 scoring with reverse scoring for questions 4, 5, 7, and 8
 
@@ -15,8 +16,7 @@ This cleaned version uses the assets actually present in the uploaded project:
    - `ConfirmationCard.jsx` now actually calls `onConfirm` and `onRetry`.
 
 2. Fixed language mismatch.
-   - The UI previously offered English, Hindi, and Tamil while the backend/audio/database supported English and Telugu.
-   - The cleaned build consistently uses English and Telugu.
+   - The application consistently supports English, Hindi, and Telugu.
 
 3. Fixed API failure handling.
    - Non-2xx backend responses now throw meaningful frontend errors instead of being treated as successful JSON.
@@ -43,21 +43,15 @@ This cleaned version uses the assets actually present in the uploaded project:
 
 11. Made the frontend backend URL configurable with `VITE_API_BASE_URL`.
 
-12. Removed the inconsistent old Hindi migration files from this English/Telugu baseline.
-   - The uploaded project did not contain Hindi prerecorded question audio.
+12. Added consistent Hindi support across the database, UI, parser, and prerecorded audio.
 
 ## Fresh setup
 
-### 1. PostgreSQL
+### 1. SQLite
 
-Create the database/user matching `backend/.env`, then run:
-
-```bash
-psql -U <db-user> -d <db-name> -f schema.sql
-psql -U <db-user> -d <db-name> -f seed.sql
-```
-
-If you already have an older version of the database that does not contain `telugu_text`, run `migrate_add_telugu.sql` first and then verify the schema.
+No database server or manual schema command is required. On first backend start,
+the application creates `backend/data/assessment.db`, applies `schema.sql`, and
+idempotently loads the PSS-10 questions from `seed.sql`.
 
 ### 2. Backend
 
@@ -66,7 +60,8 @@ cd backend
 npm install
 ```
 
-Copy `.env.example` to `.env` and set `SARVAM_API_KEY` plus the PostgreSQL settings.
+Copy `.env.example` to `.env` and set `SARVAM_API_KEY`. You can optionally change
+`SQLITE_DB_PATH` from its default of `data/assessment.db`.
 
 Then:
 
@@ -114,8 +109,8 @@ Alternatively set another `PORT` in `backend/.env` and set the same backend URL 
 
 ## Expected flow
 
-Start -> Language selection -> prerecorded question -> automatic recording -> STT -> detected 0-4 answer -> Confirm/Retry -> save answer -> next question -> score -> results.
+Start -> Language selection -> prerecorded question -> automatic recording -> STT -> detected 0-4 answer -> Confirm/Answer Again -> save answer -> next question -> score -> results.
 
 ## Known architectural limitation
 
-Conversation state is currently stored in an in-memory `Map` in the Node backend. This is fine for a local single-server demo, but an active assessment will lose its conversation state if the backend process restarts. For deployment, persist session state in PostgreSQL or make the assessment flow stateless.
+Conversation state is currently stored in an expiring in-memory `Map` in the Node backend. Confirmed answers persist in SQLite, but an active assessment loses its current conversational position if the backend restarts. For multi-server deployment, persist session state or make the assessment flow stateless.

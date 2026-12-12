@@ -1,13 +1,22 @@
 const pool = require("../db");
+const {
+  SUPPORTED_LANGUAGES,
+  getQuestionTextColumn,
+  normalizeLanguage
+} = require("../utils/language");
+const { interpretTranscript } = require("./transcriptInterpreter");
+const { isRepeatCommand, parseNumber } = require("./transcriptRules");
 
 const SESSIONS = new Map();
-const SUPPORTED_LANGUAGES = new Set(["en", "hi", "te"]);
+const SESSION_TTL_MS = 30 * 60 * 1000;
 
 const STRINGS = {
   en: {
     confirmPrompt: (number) => `We heard answer ${number}. Please confirm it.`,
     errorUnrecognized:
       "We could not understand the answer. Please answer using a number from zero to four, or say the matching frequency.",
+    errorAmbiguous:
+      "We heard more than one possible answer. Please say one final number from zero to four.",
     errorSilence:
       "We did not hear an answer. Please answer using a number from zero to four.",
     complete: "The assessment is complete. Thank you.",
@@ -18,6 +27,8 @@ const STRINGS = {
       `आपका उत्तर ${number} दर्ज हुआ है। कृपया इसकी पुष्टि करें।`,
     errorUnrecognized:
       "हम आपका उत्तर समझ नहीं पाए। कृपया शून्य से चार तक कोई संख्या या संबंधित विकल्प बोलें।",
+    errorAmbiguous:
+      "हमें एक से अधिक संभावित उत्तर सुनाई दिए। कृपया शून्य से चार तक एक अंतिम संख्या बोलें।",
     errorSilence:
       "हमें आपका उत्तर सुनाई नहीं दिया। कृपया शून्य से चार तक कोई संख्या बोलें।",
     complete: "मूल्यांकन पूरा हो गया है। धन्यवाद।",
@@ -28,22 +39,14 @@ const STRINGS = {
       `మీ సమాధానం ${number}గా నమోదైంది. దయచేసి నిర్ధారించండి.`,
     errorUnrecognized:
       "మీ సమాధానం అర్థం కాలేదు. దయచేసి సున్నా నుంచి నాలుగు వరకు ఒక సంఖ్య లేదా సరైన ఎంపిక చెప్పండి.",
+    errorAmbiguous:
+      "ఒకటి కంటే ఎక్కువ సమాధానాలు వినిపించాయి. దయచేసి సున్నా నుంచి నాలుగు వరకు ఒక తుది సంఖ్య చెప్పండి.",
     errorSilence:
       "మీ సమాధానం వినిపించలేదు. దయచేసి సున్నా నుంచి నాలుగు వరకు ఒక సంఖ్య చెప్పండి.",
     complete: "మూల్యాంకనం పూర్తైంది. ధన్యవాదాలు.",
     systemError: "సిస్టమ్‌లో సమస్య వచ్చింది."
   }
 };
-
-function normalizeLanguage(value) {
-  const language = String(value || "").toLowerCase().trim();
-
-  if (language.startsWith("hi")) return "hi";
-  if (language.startsWith("te")) return "te";
-  if (language.startsWith("en")) return "en";
-
-  return "en";
-}
 
 function getStrings(language) {
   return STRINGS[normalizeLanguage(language)] || STRINGS.en;
@@ -56,15 +59,8 @@ function normalizeAction(value) {
     : "answer";
 }
 
-function getTextColumn(language) {
-  const safeLanguage = normalizeLanguage(language);
-  if (safeLanguage === "hi") return "hindi_text";
-  if (safeLanguage === "te") return "telugu_text";
-  return "english_text";
-}
-
 async function getQuestion(index, language) {
-  const textColumn = getTextColumn(language);
+  const textColumn = getQuestionTextColumn(language);
 
   const result = await pool.query(
     `SELECT question_id, q_order, ${textColumn} AS text
@@ -84,178 +80,6 @@ async function getQuestion(index, language) {
   };
 }
 
-function normalizeTranscript(transcript = "") {
-  const indicDigitMap = {
-    "०": "0",
-    "१": "1",
-    "२": "2",
-    "३": "3",
-    "४": "4",
-    "౦": "0",
-    "౧": "1",
-    "౨": "2",
-    "౩": "3",
-    "౪": "4"
-  };
-
-  return String(transcript)
-    .toLowerCase()
-    .replace(/[०१२३४౦౧౨౩౪]/g, (char) => indicDigitMap[char] || char)
-    .replace(/[.,!?;:।]/g, " ")
-    .replace(/[-–—]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function parseNumber(transcript = "") {
-  const normalized = normalizeTranscript(transcript);
-
-  if (!normalized) return null;
-
-  const digitMatch = normalized.match(/(?:^|\s)([0-4])(?:\s|$)/);
-  if (digitMatch) return Number(digitMatch[1]);
-
-  // Longer phrases come before shorter phrases to avoid substring conflicts.
-  const phraseAnswers = [
-    {
-      value: 4,
-      terms: [
-        "very often",
-        "बहुत बार",
-        "बहुत अक्सर",
-        "bahut baar",
-        "bahut bar",
-        "bahut aksar",
-        "చాలా తరచుగా",
-        "chaala tarachuga",
-        "chala tarachuga"
-      ]
-    },
-    {
-      value: 1,
-      terms: [
-        "almost never",
-        "लगभग कभी नहीं",
-        "बहुत कम",
-        "lagbhag kabhi nahi",
-        "bahut kam",
-        "దాదాపు ఎప్పుడూ కాదు",
-        "dadapu eppudu kaadu",
-        "dadapu eppudu kadu"
-      ]
-    },
-    {
-      value: 3,
-      terms: [
-        "fairly often",
-        "काफी बार",
-        "अक्सर",
-        "kaafi baar",
-        "kafi baar",
-        "kafi bar",
-        "aksar",
-        "తరచుగా",
-        "tarachuga"
-      ]
-    },
-    {
-      value: 2,
-      terms: [
-        "sometimes",
-        "कभी कभी",
-        "कभी-कभी",
-        "kabhi kabhi",
-        "కొన్నిసార్లు",
-        "konnisarlu"
-      ]
-    },
-    {
-      value: 0,
-      terms: [
-        "never",
-        "कभी नहीं",
-        "कभी भी नहीं",
-        "kabhi nahi",
-        "kabhi bhi nahi",
-        "ఎప్పుడూ కాదు",
-        "eppudu kaadu",
-        "eppudu kadu"
-      ]
-    }
-  ];
-
-  for (const entry of phraseAnswers) {
-    if (entry.terms.some((term) => normalized.includes(term))) {
-      return entry.value;
-    }
-  }
-
-  const tokenAnswers = new Map([
-    ["zero", 0],
-    ["शून्य", 0],
-    ["जीरो", 0],
-    ["zero", 0],
-    ["shunya", 0],
-    ["సున్నా", 0],
-    ["sunna", 0],
-    ["sunnā", 0],
-    ["సునా", 0],
-
-    ["one", 1],
-    ["एक", 1],
-    ["ek", 1],
-    ["ఒకటి", 1],
-    ["okati", 1],
-
-    ["two", 2],
-    ["दो", 2],
-    ["do", 2],
-    ["రెండు", 2],
-    ["rendu", 2],
-
-    ["three", 3],
-    ["तीन", 3],
-    ["teen", 3],
-    ["మూడు", 3],
-    ["moodu", 3],
-    ["mudu", 3],
-
-    ["four", 4],
-    ["चार", 4],
-    ["chaar", 4],
-    ["char", 4],
-    ["నాలుగు", 4],
-    ["nalugu", 4],
-    ["naalugu", 4]
-  ]);
-
-  for (const token of normalized.split(" ")) {
-    if (tokenAnswers.has(token)) return tokenAnswers.get(token);
-  }
-
-  return null;
-}
-
-function isRepeatCommand(transcript = "") {
-  const normalized = normalizeTranscript(transcript);
-
-  return [
-    "repeat",
-    "again",
-    "दोबारा",
-    "फिर से",
-    "फिरसे",
-    "पुनः",
-    "dobara",
-    "phir se",
-    "fir se",
-    "మళ్లీ",
-    "మరొకసారి",
-    "malli",
-    "marokasari"
-  ].some((term) => normalized.includes(term));
-}
-
 function createSession({ sessionId, userId, language }) {
   const session = {
     sessionId,
@@ -264,11 +88,24 @@ function createSession({ sessionId, userId, language }) {
     state: "WAITING_FOR_ANSWER",
     currentQuestionIndex: 0,
     pendingAnswer: null,
-    pendingTranscript: ""
+    pendingTranscript: "",
+    updatedAt: Date.now()
   };
 
   SESSIONS.set(sessionId, session);
   return session;
+}
+
+function createConversationError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function removeExpiredSessions(now = Date.now()) {
+  for (const [id, session] of SESSIONS) {
+    if (now - session.updatedAt > SESSION_TTL_MS) SESSIONS.delete(id);
+  }
 }
 
 async function questionResponse(session, textOverride) {
@@ -369,24 +206,45 @@ async function handleConversationState({
   action = "answer"
 }) {
   const safeAction = normalizeAction(action);
+  removeExpiredSessions();
   let session = SESSIONS.get(sessionId);
 
-  if (!session || safeAction === "start") {
+  if (safeAction === "start") {
+    const userResult = await pool.query(
+      "SELECT language FROM users WHERE user_id = $1",
+      [userId]
+    );
+    if (userResult.rows.length === 0) {
+      throw createConversationError("Assessment user was not found", 404);
+    }
+
     session = createSession({
       sessionId,
       userId,
-      language: clientLanguage
+      language: userResult.rows[0].language || clientLanguage
     });
 
     return questionResponse(session);
   }
 
-  if (!SUPPORTED_LANGUAGES.has(session.language)) {
+  if (!session) {
+    throw createConversationError("Assessment session expired or was not found", 409);
+  }
+
+  if (session.userId !== Number(userId)) {
+    throw createConversationError("Session does not belong to this user", 403);
+  }
+
+  session.updatedAt = Date.now();
+
+  if (!SUPPORTED_LANGUAGES.includes(session.language)) {
     session.language = "en";
   }
 
   if (safeAction === "confirm") {
-    return confirmPendingAnswer(session);
+    const response = await confirmPendingAnswer(session);
+    if (response.state === "COMPLETE") SESSIONS.delete(sessionId);
+    return response;
   }
 
   if (safeAction === "retry") {
@@ -435,7 +293,10 @@ async function handleConversationState({
     );
   }
 
-  const answer = parseNumber(transcript);
+  const interpretation = interpretTranscript(transcript, {
+    language: session.language
+  });
+  const answer = interpretation.answer;
 
   if (!Number.isInteger(answer)) {
     const question = await getQuestion(
@@ -445,7 +306,7 @@ async function handleConversationState({
 
     return questionResponse(
       session,
-      `${strings.errorUnrecognized} ${question?.text || ""}`.trim()
+      `${interpretation.status === "ambiguous" ? strings.errorAmbiguous : strings.errorUnrecognized} ${question?.text || ""}`.trim()
     );
   }
 
@@ -459,12 +320,15 @@ async function handleConversationState({
     language: session.language,
     questionIndex: session.currentQuestionIndex + 1,
     answerValue: answer,
+    interpretationSource: interpretation.source,
+    interpretationConfidence: interpretation.confidence,
     playQuestionAudio: false
   };
 }
 
 module.exports = {
   handleConversationState,
-  normalizeLanguage,
-  parseNumber
+  isRepeatCommand,
+  parseNumber,
+  removeExpiredSessions
 };

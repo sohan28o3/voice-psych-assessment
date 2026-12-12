@@ -1,8 +1,7 @@
 const express = require("express");
-const axios = require("axios");
 const multer = require("multer");
-const FormData = require("form-data");
-const { handleConversationState, normalizeLanguage } = require("../services/conversationManager");
+const { handleConversationState } = require("../services/conversationManager");
+const { transcribeAudio } = require("../services/sarvam");
 
 const router = express.Router();
 const upload = multer({
@@ -10,66 +9,42 @@ const upload = multer({
   limits: { fileSize: 15 * 1024 * 1024 }
 });
 
-function toSarvamLanguageCode(language) {
-  const lang = normalizeLanguage(language);
-  if (lang === "hi") return "hi-IN";
-  if (lang === "te") return "te-IN";
-  return "en-IN";
-}
-
-async function transcribeAudio(file, language) {
-  const sarvamKey = process.env.SARVAM_API_KEY;
-
-  if (!sarvamKey) {
-    throw new Error("SARVAM_API_KEY is missing in backend/.env");
-  }
-
-  const form = new FormData();
-  form.append("file", file.buffer, {
-    filename: file.originalname || "answer.webm",
-    contentType: file.mimetype || "audio/webm"
-  });
-  form.append("model", "saaras:v3");
-  form.append("mode", "transcribe");
-  form.append("language_code", toSarvamLanguageCode(language));
-
-  const response = await axios.post(
-    "https://api.sarvam.ai/speech-to-text",
-    form,
-    {
-      headers: {
-        "api-subscription-key": sarvamKey,
-        ...form.getHeaders()
-      },
-      maxContentLength: Infinity,
-      maxBodyLength: Infinity,
-      timeout: 60000
-    }
-  );
-
-  return response.data?.transcript || "";
-}
-
 router.post("/process", upload.single("file"), async (req, res) => {
   try {
     const { sessionId, userId, language, action = "answer" } = req.body;
 
-    if (!sessionId || !userId) {
+    const numericUserId = Number(userId);
+    const safeSessionId = String(sessionId || "").trim();
+    const allowedActions = new Set(["start", "answer", "confirm", "retry"]);
+
+    if (!safeSessionId || safeSessionId.length > 128) {
       return res.status(400).json({
-        error: "sessionId and userId are required"
+        error: "sessionId is required and must be at most 128 characters"
       });
+    }
+
+    if (!Number.isInteger(numericUserId) || numericUserId <= 0) {
+      return res.status(400).json({ error: "userId must be a positive integer" });
+    }
+
+    if (!allowedActions.has(action)) {
+      return res.status(400).json({ error: "Invalid conversation action" });
+    }
+
+    if (action === "answer" && !req.file) {
+      return res.status(400).json({ error: "Audio is required for an answer action" });
     }
 
     let transcript = "";
 
     if (req.file) {
-      transcript = await transcribeAudio(req.file, language);
+      ({ transcript } = await transcribeAudio(req.file, language));
     }
 
     const conversation = await handleConversationState({
-      sessionId,
+      sessionId: safeSessionId,
       transcript,
-      userId,
+      userId: numericUserId,
       clientLanguage: language,
       action
     });
@@ -81,6 +56,11 @@ router.post("/process", upload.single("file"), async (req, res) => {
       language: conversation.language,
       questionIndex: conversation.questionIndex,
       answerValue: conversation.answerValue ?? null,
+      interpretationSource: conversation.interpretationSource || null,
+      interpretationConfidence:
+        Number.isFinite(conversation.interpretationConfidence)
+          ? conversation.interpretationConfidence
+          : null,
       playQuestionAudio: Boolean(conversation.playQuestionAudio)
     });
   } catch (error) {
@@ -89,10 +69,13 @@ router.post("/process", upload.single("file"), async (req, res) => {
       error.response?.data || error.message
     );
 
-    const status = error.response?.status || 500;
+    const status = error.status || error.response?.status || 500;
     return res.status(status).json({
       error: "Conversation flow failed",
-      details: error.response?.data?.error || error.message
+      details:
+        process.env.NODE_ENV === "production"
+          ? undefined
+          : error.response?.data?.error || error.message
     });
   }
 });

@@ -225,6 +225,8 @@ body {
 .btn-confirm:disabled,
 .btn-retry:disabled { opacity: 0.55; cursor: not-allowed; }
 .hint-text { margin-top: 12px; color: var(--text-muted); font-size: 0.9rem; }
+.dashboard-entry-link { display: inline-block; margin-top: 22px; color: var(--primary); font-size: 0.92rem; font-weight: 700; text-decoration: none; }
+.dashboard-entry-link:hover { text-decoration: underline; }
 .results-message { margin-bottom: 12px; }
 .category-low { background: #dcfce7; color: #166534; }
 .category-moderate { background: #fef3c7; color: #92400e; }

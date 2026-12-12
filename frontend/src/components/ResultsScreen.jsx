@@ -1,12 +1,8 @@
-import React, { useMemo } from "react";
+import React from "react";
+import { normalizeLanguage } from "../i18n";
 
 export default function ResultsScreen({ score, language }) {
-  const normalizedLanguage = useMemo(() => {
-    const lang = String(language || "").toLowerCase().trim();
-    if (lang.startsWith("hi")) return "hi";
-    if (lang.startsWith("te")) return "te";
-    return "en";
-  }, [language]);
+  const normalizedLanguage = normalizeLanguage(language);
 
   const ui = {
     en: {
@@ -14,6 +10,7 @@ export default function ResultsScreen({ score, language }) {
       scoreLabel: "Score:",
       takeAgain: "Take Again",
       note: "This score is a screening result, not a medical diagnosis.",
+      unavailable: "The score is unavailable. Please try the assessment again.",
       levels: {
         low: {
           label: "Low Perceived Stress",
@@ -34,6 +31,7 @@ export default function ResultsScreen({ score, language }) {
       scoreLabel: "स्कोर:",
       takeAgain: "फिर से शुरू करें",
       note: "यह स्कोर केवल एक स्क्रीनिंग परिणाम है; यह चिकित्सीय निदान नहीं है।",
+      unavailable: "स्कोर उपलब्ध नहीं है। कृपया मूल्यांकन फिर से करें।",
       levels: {
         low: {
           label: "कम महसूस किया गया तनाव",
@@ -54,6 +52,7 @@ export default function ResultsScreen({ score, language }) {
       scoreLabel: "స్కోర్:",
       takeAgain: "మళ్లీ ప్రారంభించండి",
       note: "ఈ స్కోర్ ఒక స్క్రీనింగ్ ఫలితం మాత్రమే; ఇది వైద్య నిర్ధారణ కాదు.",
+      unavailable: "స్కోర్ అందుబాటులో లేదు. దయచేసి మూల్యాంకనాన్ని మళ్లీ ప్రయత్నించండి.",
       levels: {
         low: {
           label: "తక్కువగా అనిపించిన ఒత్తిడి",
@@ -80,7 +79,13 @@ export default function ResultsScreen({ score, language }) {
     return { ...text.levels.high, tone: "high" };
   };
 
-  const info = getStressInfo(Number.isFinite(numericScore) ? numericScore : 0);
+  const hasScore =
+    score !== null &&
+    score !== "" &&
+    Number.isFinite(numericScore) &&
+    numericScore >= 0 &&
+    numericScore <= 40;
+  const info = hasScore ? getStressInfo(numericScore) : null;
 
   return (
     <div className="card results-screen animate-fade-in">
@@ -90,12 +95,18 @@ export default function ResultsScreen({ score, language }) {
       <div className="score-display">
         <span className="score-label">{text.scoreLabel}</span>
         <span className="score-value">
-          {Number.isFinite(numericScore) ? numericScore : "—"} <small>/ 40</small>
+          {hasScore ? numericScore : "—"} <small>/ 40</small>
         </span>
       </div>
 
-      <div className={`category-badge category-${info.tone}`}>{info.label}</div>
-      <p className="subtitle results-message">{info.msg}</p>
+      {info ? (
+        <>
+          <div className={`category-badge category-${info.tone}`}>{info.label}</div>
+          <p className="subtitle results-message">{info.msg}</p>
+        </>
+      ) : (
+        <p className="subtitle results-message">{text.unavailable}</p>
+      )}
       <p className="hint-text">{text.note}</p>
 
       <button

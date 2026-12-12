@@ -8,8 +8,8 @@ import QuestionCard from "./components/QuestionCard";
 import ResultsScreen from "./components/ResultsScreen";
 import StartScreen from "./components/StartScreen";
 import VoiceIndicator from "./components/VoiceIndicator";
+import { normalizeLanguage } from "./i18n";
 
-import "./style.css";
 
 const STATUS_TEXTS = {
   en: {
@@ -57,13 +57,6 @@ const STATUS_TEXTS = {
 };
 
 const RECORDING_DURATION_MS = 7000;
-
-function normalizeLanguage(value) {
-  const lang = String(value || "").toLowerCase().trim();
-  if (lang.startsWith("hi")) return "hi";
-  if (lang.startsWith("te")) return "te";
-  return "en";
-}
 
 function questionAudioPath(language, questionIndex) {
   const lang = normalizeLanguage(language);

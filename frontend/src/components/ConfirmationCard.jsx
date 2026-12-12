@@ -1,4 +1,5 @@
-import React, { useMemo } from "react";
+import React from "react";
+import { normalizeLanguage } from "../i18n";
 
 export default function ConfirmationCard({
   transcript,
@@ -32,12 +33,7 @@ export default function ConfirmationCard({
     }
   };
 
-  const normalizedLanguage = useMemo(() => {
-    const lang = String(language || "").toLowerCase().trim();
-    if (lang.startsWith("hi")) return "hi";
-    if (lang.startsWith("te")) return "te";
-    return "en";
-  }, [language]);
+  const normalizedLanguage = normalizeLanguage(language);
 
   const text = texts[normalizedLanguage];
 

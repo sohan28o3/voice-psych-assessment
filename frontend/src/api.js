@@ -1,5 +1,7 @@
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://localhost:4000").replace(/\/$/, "");
 
+export const DASHBOARD_EXPORT_URL = `${API_BASE}/dashboard/export.csv`;
+
 async function parseResponse(res) {
   let data = null;
 
@@ -10,6 +12,11 @@ async function parseResponse(res) {
   }
 
   if (!res.ok) {
+    if (res.status === 404 && res.url.includes("/dashboard/")) {
+      throw new Error(
+        "Dashboard API not found. Restart the backend so it loads the new dashboard routes."
+      );
+    }
     const message = data?.details || data?.error || `Request failed with status ${res.status}`;
     throw new Error(message);
   }
@@ -54,38 +61,15 @@ export async function processConversation(
   return parseResponse(res);
 }
 
-export async function fetchQuestions(lang) {
-  const res = await fetch(`${API_BASE}/questions?lang=${encodeURIComponent(lang)}`);
-  return parseResponse(res);
-}
-
-export async function saveResponse(payload) {
-  const res = await fetch(`${API_BASE}/responses`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-
-  return parseResponse(res);
-}
-
-export async function sarvamSTT(audioBlob, language = "en") {
-  const fd = new FormData();
-  fd.append("file", audioBlob, "answer.webm");
-  fd.append("language", language);
-
-  const res = await fetch(`${API_BASE}/voice/stt`, {
-    method: "POST",
-    body: fd
-  });
-
-  return parseResponse(res);
-}
-
 export async function fetchScore(userId) {
   const res = await fetch(
     `${API_BASE}/responses/score?userId=${encodeURIComponent(userId)}`
   );
 
+  return parseResponse(res);
+}
+
+export async function fetchDashboardData() {
+  const res = await fetch(`${API_BASE}/dashboard/data`, { cache: "no-store" });
   return parseResponse(res);
 }

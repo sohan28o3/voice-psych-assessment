@@ -1,5 +1,3 @@
-TRUNCATE questions RESTART IDENTITY CASCADE;
-
 INSERT INTO questions (instrument, q_order, english_text, hindi_text, telugu_text)
 VALUES
 ('PSS-10', 1,
@@ -41,4 +39,9 @@ VALUES
 ('PSS-10', 10,
  'In the last month, how often have you felt difficulties were piling up so high that you could not overcome them?',
  'पिछले महीने में, आप कितनी बार महसूस करते थे कि कठिनाइयाँ इतनी अधिक हैं कि आप उन्हें पार नहीं कर सकते?',
- 'గత నెలలో, సమస్యలు చాలా ఎక్కువగా పేరుకుపోయి వాటిని అధిగమించలేనట్టు ఎంత తరచుగా అనిపించింది?');
+ 'గత నెలలో, సమస్యలు చాలా ఎక్కువగా పేరుకుపోయి వాటిని అధిగమించలేనట్టు ఎంత తరచుగా అనిపించింది?')
+ON CONFLICT (instrument, q_order)
+DO UPDATE SET
+  english_text = EXCLUDED.english_text,
+  hindi_text = EXCLUDED.hindi_text,
+  telugu_text = EXCLUDED.telugu_text;
